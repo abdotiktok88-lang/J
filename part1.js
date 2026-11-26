@@ -243,7 +243,7 @@ function incrementQuestionsVersion(dbNodeName) {
     }
 // ================= محرك مزامنة وقت السيرفر والتحديث التلقائي =================
 let serverTimeOffset = 0;
-const CURRENT_APP_VERSION = "2.2.1";
+const CURRENT_APP_VERSION = "2.2.2";
 
 // 👈 دي الدالة اللي هتشغلهم وقت ما نحب بس (نادينا عليها في الـ else فوق)
 function initGlobalFirebaseListeners() {
@@ -1367,6 +1367,9 @@ let hasCheckedDailyLoginSession = false;
                     
                     // 👈 تفعيل مراقبة الشات والزر العائم والبادج لحظياً
                     if (typeof initRealtimeChatWatchers === 'function') initRealtimeChatWatchers();
+
+                    // 👈 تفعيل إشعارات الأندرويد / PWA الحقيقية بعد تأكيد تسجيل الدخول
+                    if (typeof setupAndroidPWAPushNotifications === 'function') setupAndroidPWAPushNotifications();
 
                     if (navHistory[navHistory.length - 1].viewId === 'view-auth') {
                         goHomeDirectly();
@@ -4088,7 +4091,7 @@ if (currentUser) {
         
         const isMaster = (currentUser.phone === "01061032507");
         const myRoles = currentUser.admin_roles || [];
-const allTabs = ['users','analytics','academic','store','tickets','broadcast','books','quiz','codes','achievements','ehbed-quiz', 'levels-sys', 'academy', 'science', 'risk-quiz', 'guess-game', 'notifs', 'quotes', 'roles', 'events', 'october', 'exam-stats', 'chat'];        
+const allTabs = ['users','analytics','academic','store','tickets','broadcast','books','quiz','codes','achievements','ehbed-quiz', 'levels-sys', 'academy', 'science', 'risk-quiz', 'guess-game', 'notifs', 'quotes', 'roles', 'events', 'october', 'exam-stats', 'champions', 'chat'];        
         let firstAllowedTab = null;
 if (tabName === 'chat') { loadAdminChatThreadsList(); }
 
@@ -4139,7 +4142,7 @@ if (tabName === 'chat') { loadAdminChatThreadsList(); }
     }
     
     // إخفاء كل التبويبات تلقائياً عند التبديل
-    ['users','analytics','academic','store','tickets','broadcast','books','quiz','codes','achievements','ehbed-quiz', 'levels-sys', 'academy', 'science', 'risk-quiz', 'guess-game', 'notifs', 'quotes', 'roles', 'events', 'october', 'exam-stats'].forEach(t => {
+    ['users','analytics','academic','store','tickets','broadcast','books','quiz','codes','achievements','ehbed-quiz', 'levels-sys', 'academy', 'science', 'risk-quiz', 'guess-game', 'notifs', 'quotes', 'roles', 'events', 'october', 'exam-stats', 'champions'].forEach(t => {
         const tabBtn = document.getElementById('tab-admin-' + t);
         const tabSec = document.getElementById('admin-section-' + t);
         if (tabBtn) tabBtn.classList.remove('active');
@@ -7973,3 +7976,73 @@ window.addEventListener('load', () => {
         }
     }, 1200);
 });
+
+// ================= تفعيل إشعارات الأندرويد / PWA الحقيقية (FCM) =================
+const FCM_VAPID_KEY = "BLQPQhbS_0Ftdnswvv-a_uNqelyfDOPTMp7kVzhaSsRzLUhsCqdbPiMT268n_9MC5hmkDceO6hRfrZCtcSaBwVU";
+
+function showImportantInAppPopup(title, body) {
+    const modal = document.getElementById('modal-personal-alert');
+    const titleEl = document.getElementById('personal-alert-title');
+    const bodyEl = document.getElementById('personal-alert-body');
+    const rewardsBox = document.getElementById('personal-alert-rewards-box');
+    const actionBtn = document.getElementById('btn-personal-alert-action');
+    const emojiEl = document.getElementById('personal-alert-emoji');
+
+    if (modal && titleEl && bodyEl) {
+        if (emojiEl) emojiEl.innerText = '🚨';
+        titleEl.innerText = title;
+        bodyEl.innerText = body;
+        if (rewardsBox) rewardsBox.style.display = 'none';
+        if (actionBtn) {
+            actionBtn.innerText = 'حسناً، فهمت ✔️';
+            actionBtn.onclick = () => closeModal('modal-personal-alert');
+        }
+        if (typeof openModal === 'function') openModal('modal-personal-alert');
+        else modal.classList.add('show');
+        return;
+    }
+
+    if (typeof showTopToast === 'function') {
+        showTopToast(`${title}: ${body}`, 'info');
+    }
+}
+
+async function setupAndroidPWAPushNotifications() {
+    if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
+    if (typeof firebase === 'undefined' || !firebase.messaging) return;
+
+    try {
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+            if (typeof showTopToast === 'function') {
+                showTopToast('لم يتم منح إذن الإشعارات من الجهاز.', 'info');
+            }
+            return;
+        }
+
+        const swReg = await navigator.serviceWorker.ready;
+        const messaging = firebase.messaging();
+
+        const token = await messaging.getToken({
+            vapidKey: FCM_VAPID_KEY,
+            serviceWorkerRegistration: swReg
+        });
+
+        if (token && currentUser && currentUser.phone) {
+            db.ref(`users/${currentUser.phone}/fcm_token`).set(token);
+            db.ref(`fcm_tokens/${currentUser.phone}`).set(token);
+        }
+
+        if (!window.__fcmForegroundBound) {
+            window.__fcmForegroundBound = true;
+            messaging.onMessage((payload) => {
+                const title = (payload.notification && payload.notification.title) || (payload.data && payload.data.title) || 'إشعار مهم 🚨';
+                const body = (payload.notification && payload.notification.body) || (payload.data && payload.data.body) || '';
+                if (typeof playSuccessSound === 'function') playSuccessSound();
+                showImportantInAppPopup(title, body);
+            });
+        }
+    } catch (err) {
+        console.log('FCM Setup Error:', err);
+    }
+}
