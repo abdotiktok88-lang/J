@@ -300,7 +300,7 @@ function clWcCard(m, isFinal) {
         const cls = isFinished ? (m.winnerPhone === (p && p.phone) ? 'winner' : 'eliminated') : '';
         const name = p ? p.name : '---';
         const img = (p && p.avatar) ? p.avatar : '';
-        return `<div class="cl-wc-team ${cls}"><img src="${clSafeAvatar(img)}" class="cl-wc-img"><span class="cl-wc-name">${clEsc(name)}</span><span class="cl-wc-score">${score !== undefined ? clEsc(score) : '-'}</span></div>`;
+        return `<div class="cl-wc-team ${cls}"><img src="${clSafeAvatar(img)}" class="cl-wc-img"><span class="cl-wc-name" dir="auto">${clEsc(name)}</span><span class="cl-wc-score">${score !== undefined ? clEsc(score) : '-'}</span></div>`;
     };
     const sched = clEsc(formatCLScheduleText(m.scheduleIso || m.scheduleTime));
     const meta = isLive ? '<div class="cl-wc-meta live">🔴 مباشر</div>' : (isFinished && m.winReason === 'forfeit' ? '<div class="cl-wc-meta">انسحاب</div>' : '');
