@@ -1325,6 +1325,24 @@ let cachedFameData = null;
 let hasCheckedDailyLoginSession = false;
 
         function checkAppEntryFlow() {
+        // مرحلة 2: أي جلسة قديمة بدون Firebase Auth تتقفل مرة واحدة ويسجل الطالب دخول من جديد
+        const savedPhone = localStorage.getItem('active_user_phone');
+        if (!savedPhone) { checkAppEntryFlowInner(); return; }
+        let gateHandled = false;
+        const gateUnsub = auth.onAuthStateChanged((u) => {
+            if (gateHandled) return;
+            gateHandled = true;
+            try { gateUnsub(); } catch (e) {}
+            if (u) { checkAppEntryFlowInner(); return; }
+            localStorage.removeItem('active_user_phone');
+            localStorage.removeItem('cached_user_data');
+            currentUser = null;
+            showAuthGateDirectly();
+            showTopToast('لتأمين حسابك: سجّل الدخول مرة واحدة من جديد.', 'info');
+        });
+    }
+
+        function checkAppEntryFlowInner() {
         const loggedInPhone = localStorage.getItem('active_user_phone');
         const cachedUserData = localStorage.getItem('cached_user_data');
 
@@ -1663,7 +1681,7 @@ function checkDailyLoginCloudSync() {
         }
 
         const userRef = db.ref('users/' + phone);
-        userRef.once('value', (snapshot) => {
+        db.ref('users/' + phone + '/email').once('value', (snapshot) => {
             if (snapshot.exists()) { 
                 showTopToast('هذا الرقم مسجل بالفعل في النظام! يرجى تسجيل الدخول.', 'error'); 
                 switchAuthTab('login'); 
@@ -1738,23 +1756,48 @@ function checkDailyLoginCloudSync() {
         }
 
         const isEmail = inputVal.includes('@');
-        
-        if (!isEmail) {
-            // بحث مباشر برقم الهاتف (سحب بيانات شخص واحد فقط = صفر استهلاك)
-            db.ref('users/' + inputVal).once('value', (snapshot) => {
-                finalizeLogin(snapshot.val(), pass);
+        if (isLoginInProgress) return;
+        isLoginInProgress = true;
+        const done = () => { isLoginInProgress = false; };
+
+        // 1) نعرف الإيميل (الرقم -> إيميل من الحقل العام email فقط)، 2) ندخل بـ Firebase Auth، 3) بعدها فقط نقرأ سجل الطالب
+        const resolveEmail = isEmail
+            ? Promise.resolve({ email: inputVal.toLowerCase(), phone: null })
+            : db.ref('users/' + inputVal + '/email').once('value').then((s) => {
+                if (!s.exists()) return null;
+                return { email: String(s.val()).trim().toLowerCase(), phone: inputVal };
             });
-        } else {
-            // بحث بالبريد الإلكتروني باستخدام Query ذكي
-            db.ref('users').orderByChild('email').equalTo(inputVal.toLowerCase()).once('value', (snapshot) => {
-                if (snapshot.exists()) {
-                    const userData = Object.values(snapshot.val())[0];
-                    finalizeLogin(userData, pass);
-                } else {
-                    finalizeLogin(null, pass);
-                }
+
+        resolveEmail.then((info) => {
+            if (!info) { done(); showTopToast('هذا الحساب غير موجود! برجاء إنشاء حساب جديد.', 'error'); return; }
+            return auth.signInWithEmailAndPassword(info.email, pass).then(() => {
+                const readOwn = info.phone
+                    ? db.ref('users/' + info.phone).once('value').then((s) => s.val())
+                    : db.ref('users').orderByChild('email').equalTo(info.email).once('value').then((s) => (s.exists() ? Object.values(s.val())[0] : null));
+                return readOwn.then((userData) => {
+                    if (!userData) {
+                        done();
+                        auth.signOut().catch(() => {});
+                        showTopToast('هذا الحساب غير موجود! برجاء إنشاء حساب جديد.', 'error');
+                        return;
+                    }
+                    const p = (typeof userData.password === 'string') ? removeLegacyPasswordFromDb(userData.phone) : Promise.resolve();
+                    return p.then(() => { done(); completeLogin(userData); });
+                });
             });
-        }
+        }).catch((err) => {
+            done();
+            const code = err && err.code;
+            if (['auth/user-not-found', 'auth/wrong-password', 'auth/invalid-credential', 'auth/invalid-login-credentials'].includes(code)) {
+                showTopToast('كلمة المرور غير صحيحة. لو نسيتها اضغط "نسيت كلمة المرور".', 'error');
+            } else if (code === 'auth/too-many-requests') {
+                showTopToast('محاولات كتير، استنى شوية وحاول تاني.', 'error');
+            } else if (code === 'auth/network-request-failed') {
+                showTopToast('مشكلة في الاتصال بالإنترنت.', 'error');
+            } else {
+                showTopToast('خطأ أثناء تسجيل الدخول: ' + ((err && err.message) || ''), 'error');
+            }
+        });
     }
 
     // ===== مرحلة 1: الدخول عبر Firebase Auth بدل مقارنة الباسورد المخزن =====
@@ -2513,7 +2556,7 @@ function equipOwnedHat(hatKey) {
         if (!newPhone || newPhone.length < 11) { showTopToast('يرجى كتابة رقم هاتف صحيح!', 'error'); return; }
         if (newPhone === currentUser.phone) { navigateBack(); return; }
 
-        db.ref('users/' + newPhone).once('value', (snap) => {
+        db.ref('users/' + newPhone + '/email').once('value', (snap) => {
             if (snap.exists()) {
                 showTopToast('هذا الرقم مستخدم بالفعل لحساب آخر!', 'error');
             } else {
