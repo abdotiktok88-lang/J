@@ -3254,19 +3254,46 @@
     70% { box-shadow: 0 0 0 16px rgba(212, 175, 55, 0); }
     100% { box-shadow: 0 0 0 0 rgba(212, 175, 55, 0); }
 }
-/* ===== شجرة البطولة: تابات الأدوار (بدل الأعمدة الأفقية) ===== */
-#cl-bracket-container.cl-bracket-scroll { display: block; overflow: visible; padding: 4px 0 20px; }
-.cl-br-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 8px; direction: rtl; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
-.cl-br-tabs::-webkit-scrollbar { display: none; }
-.cl-br-tab { flex: 0 0 auto; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border-card); background: var(--bg-secondary); color: var(--text-sub); font-weight: 800; font-size: 0.76rem; cursor: pointer; white-space: nowrap; }
-.cl-br-tab.active { background: linear-gradient(135deg, #d4af37 0%, #aa820a 100%); color: #000; border-color: var(--accent-gold); }
-.cl-br-tab.empty:not(.active) { opacity: 0.55; }
-.cl-br-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; margin-right: 3px; }
+/* ===== شجرة البطولة بشكل كأس العالم (نصين يتقابلوا في النهائي) ===== */
+#cl-bracket-container.cl-bracket-scroll { display: block; overflow: visible; padding: 4px 0 20px; direction: rtl; }
 .cl-br-mine-btn { width: 100%; margin: 2px 0 10px; padding: 9px; border-radius: 10px; border: 1.5px solid var(--accent-gold); background: rgba(212, 175, 55, 0.12); color: var(--accent-gold); font-weight: 900; font-size: 0.82rem; cursor: pointer; }
-.cl-br-list { display: flex; flex-direction: column; gap: 10px; }
-.cl-br-card .cl-node-name { max-width: none; flex: 1; font-size: 0.85rem; }
-.cl-br-card .cl-node-img { width: 30px; height: 30px; }
-.cl-br-card .cl-node-team { padding: 9px 12px; }
-.cl-br-card.mine { border-color: var(--accent-gold); box-shadow: 0 0 14px rgba(212, 175, 55, 0.4); }
-.cl-br-mine-tag { background: var(--accent-gold); color: #000; font-weight: 900; font-size: 0.7rem; text-align: center; padding: 2px; }
-.cl-br-empty { text-align: center; padding: 28px 12px; color: var(--text-sub); font-size: 0.85rem; background: var(--bg-secondary); border: 1px dashed var(--border-card); border-radius: 12px; }
+.cl-wc-scroll { scrollbar-width: thin; scrollbar-color: rgba(212,175,55,0.6) transparent; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 8px; direction: ltr; }
+.cl-wc { display: flex; direction: ltr; width: max-content; min-width: 100%; justify-content: center; align-items: stretch; --wc-line: rgba(212, 175, 55, 0.55); }
+.cl-wc-side { display: flex; align-items: stretch; }
+.cl-wc-col { display: flex; flex-direction: column; width: 94px; }
+.cl-wc-col.center { width: 104px; }
+.cl-wc-head { text-align: center; font-size: 0.6rem; font-weight: 900; color: var(--accent-gold); background: rgba(212, 175, 55, 0.12); border: 1px solid rgba(212, 175, 55, 0.5); border-radius: 6px; padding: 3px 2px; margin: 0 6px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; }
+.cl-wc-body { flex: 1; display: flex; flex-direction: column; }
+.cl-wc-slot { flex: 1; min-height: 56px; position: relative; display: flex; align-items: center; padding: 3px 7px; }
+.cl-wc-card { width: 100%; background: var(--bg-secondary); border: 1px solid var(--border-card); border-radius: 7px; overflow: hidden; direction: rtl; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); }
+.cl-wc-card.final { border-color: var(--accent-gold); }
+.cl-wc-card.live-now { border-color: #10b981; box-shadow: 0 0 8px rgba(16, 185, 129, 0.45); }
+.cl-wc-card.mine { border: 1.5px solid var(--accent-gold); box-shadow: 0 0 10px rgba(212, 175, 55, 0.6); }
+.cl-wc-card.empty { opacity: 0.45; }
+.cl-wc-team { display: flex; align-items: center; gap: 3px; padding: 3px 4px; border-bottom: 1px solid var(--border-card); }
+.cl-wc-team:last-of-type { border-bottom: none; }
+.cl-wc-team.eliminated { opacity: 0.4; filter: grayscale(100%); }
+.cl-wc-team.winner { background: rgba(16, 185, 129, 0.16); }
+.cl-wc-img { width: 14px; height: 14px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+.cl-wc-name { flex: 1; min-width: 0; font-size: 0.58rem; font-weight: 800; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl-wc-team.winner .cl-wc-name { color: var(--accent-emerald); }
+.cl-wc-score { font-size: 0.6rem; font-weight: 900; color: var(--accent-gold); background: rgba(0, 0, 0, 0.3); padding: 0 4px; border-radius: 4px; }
+.cl-wc-meta { font-size: 0.52rem; text-align: center; color: var(--text-sub); font-weight: 700; padding: 1px; background: rgba(255, 255, 255, 0.04); }
+.cl-wc-meta.live { color: #10b981; }
+/* خطوط التوصيل */
+.cl-wc-in, .cl-wc-out, .cl-wc-vl { position: absolute; pointer-events: none; }
+.cl-wc-in { top: 50%; width: 7px; border-top: 1px solid var(--wc-line); }
+.cl-wc-out { top: 50%; width: 7px; border-top: 1px solid var(--wc-line); }
+.cl-wc-vl { width: 0; border-left: 1px solid var(--wc-line); }
+.cl-wc-slot.first .cl-wc-vl { top: 50%; bottom: 0; }
+.cl-wc-slot.second .cl-wc-vl { top: 0; bottom: 50%; }
+.cl-wc-slot.last .cl-wc-vl { display: none; }
+.cl-wc-side.left .cl-wc-in { left: 0; }
+.cl-wc-side.left .cl-wc-out { right: 0; }
+.cl-wc-side.left .cl-wc-vl { right: 0; }
+.cl-wc-side.right .cl-wc-in { right: 0; }
+.cl-wc-side.right .cl-wc-out { left: 0; }
+.cl-wc-side.right .cl-wc-vl { left: 0; }
+.cl-wc-side.left .cl-wc-col:first-child .cl-wc-in, .cl-wc-side.right .cl-wc-col:last-child .cl-wc-in { display: none; }
+.cl-wc-slot.center .cl-wc-in.l { left: 0; }
+.cl-wc-slot.center .cl-wc-in.r { right: 0; }
