@@ -644,6 +644,25 @@
     </div>
 </div>
 
+<!-- بانر التحدي اليومي المباشر في الصفحة الرئيسية -->
+<div onclick="openDailyChallengeView()" style="background: linear-gradient(135deg, #064e3b 0%, #090d16 100%); border: 1.5px solid var(--accent-emerald); border-radius: 16px; padding: 14px 16px; margin: 0 0 15px 0; display: flex; align-items: center; justify-content: space-between; cursor: pointer; box-shadow: 0 6px 18px rgba(6, 182, 212, 0.22);">
+    <div style="display: flex; align-items: center; gap: 12px;">
+        <div style="font-size: 2.1rem; filter: drop-shadow(0 2px 6px rgba(6,182,212,0.5));">⚡</div>
+        <div>
+            <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 3px;">
+                <span style="color: var(--accent-emerald); font-weight: 900; font-size: 0.95rem;">التحدي اليومي المباشر</span>
+                <span style="background: #10b981; color: #000; font-size: 0.62rem; font-weight: 900; padding: 2px 7px; border-radius: 20px;">يومي 🔥</span>
+            </div>
+            <p style="margin: 0; font-size: 0.76rem; color: #cbd5e1; font-weight: 700;">
+                منافسة جماعية على المنهج + العشرة الأوائل وتدريب حر!
+            </p>
+        </div>
+    </div>
+    <div style="background: linear-gradient(135deg, var(--accent-emerald) 0%, #0891b2 100%); color: #000; font-weight: 900; font-size: 0.75rem; padding: 7px 12px; border-radius: 10px; white-space: nowrap;">
+        شارك الآن ⬅️
+    </div>
+</div>
+
 <button id="custom-install-btn" class="btn-submit" style="display: none; background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #fff; margin-bottom: 20px; font-size: 1rem; box-shadow: 0 4px 15px rgba(16, 185, 129, 0.3);">
                 ⬇️ تثبيت التطبيق على هاتفك 
             </button>
@@ -796,6 +815,17 @@
                     </div>
                     <div class="card-arrow" style="color: #c084fc;">←</div>
                 </div>
+<!-- التحدي اليومي المباشر -->
+<div class="app-card" onclick="openDailyChallengeView()" style="border-color: rgba(6, 182, 212, 0.6); background: linear-gradient(135deg, rgba(6, 182, 212, 0.08), transparent);">
+    <div class="card-info">
+        <div class="card-icon" style="background: rgba(6, 182, 212, 0.15); border-color: var(--accent-emerald); font-size: 1.6rem;">⚡</div>
+        <div class="card-text">
+            <h3 style="color: var(--accent-emerald);">التحدي اليومي المباشر 🔥</h3>
+            <p>منافسة جماعية متزامنة على المنهج + العشرة الأوائل</p>
+        </div>
+    </div>
+    <div class="card-arrow" style="color: var(--accent-emerald);">←</div>
+</div>
 
 <!-- دوري أبطال الدفعة (Live) -->
                 <div class="app-card" onclick="openChampionsLeagueView()" style="border-color: rgba(212, 175, 55, 0.6); background: linear-gradient(135deg, rgba(212, 175, 55, 0.08), transparent);">
@@ -1810,8 +1840,10 @@
                 <button class="auth-tab-btn" id="tab-admin-science" onclick="switchAdminTab('science')">المحتوى العلمي 📚</button>
 <button class="auth-tab-btn" id="tab-admin-exam-stats" onclick="switchAdminTab('exam-stats')">📝 إحصائيات الاختبارات</button>
 <button class="auth-tab-btn" id="tab-admin-roles" onclick="switchAdminTab('roles')">إدارة الصلاحيات 🛡️</button>
+<button class="auth-tab-btn" id="tab-admin-dc" onclick="switchAdminTab('dc'); openAdminDailyChallengeManager();">التحدي اليومي ⚡</button>
 <button class="auth-tab-btn" id="tab-admin-champions" onclick="switchAdminTab('champions'); openAdminChampionsManager();">دوري الأبطال 🏆</button>
             </div>
+
 
 <!-- تبويب إدارة الشات والرد على تذاكر الطلاب -->
 <div id="admin-section-chat" style="display: none;">
@@ -3320,6 +3352,7 @@
         <!-- سيتم حقن كروت المستويات الجديدة هنا ديناميكياً -->
     </div>
 </div>
+</div>
 
 <!-- نافذة رسوب وكول داون المستويات المظلمة -->
 <div id="modal-extra-cooldown" class="modal-overlay">
@@ -3335,6 +3368,22 @@
         
         <button class="btn-submit" style="width: 100%; margin-bottom: 10px; background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%); color: #fff;" onclick="payToSkipExtraCooldown()">دفع 200 عملة وإعادة المحاولة 💸</button>
         <button class="admin-action-btn" style="width: 100%; padding: 12px;" onclick="closeModal('modal-extra-cooldown')">الانتظار ⏳</button>
+    </div>
+</div>
+
+<!-- ================= شاشة التحدي اليومي المباشر ================= -->
+<div id="view-daily-challenge" class="view-section" style="display: none; padding-bottom: 85px;">
+    <div class="cl-tabs">
+        <button class="cl-tab-btn active" onclick="switchDCTab('live', this)">⚡ التحدي المباشر</button>
+        <button class="cl-tab-btn" onclick="switchDCTab('archive', this)">📚 التحديات السابقة</button>
+    </div>
+
+    <div id="dc-tab-live">
+        <div id="dc-live-container"></div>
+    </div>
+
+    <div id="dc-tab-archive" style="display: none;">
+        <div id="dc-archive-list"></div>
     </div>
 </div>
 </div> <!-- نهاية container الرئيسي -->
@@ -4015,6 +4064,49 @@
     </div>
 </div>
 
+<!-- ================= مودال إدارة التحدي اليومي للأدمن ================= -->
+<div id="modal-admin-dc" class="modal-overlay" style="display: none;">
+    <div class="modal-box" style="max-width: 450px; width: 94%; max-height: 88vh; overflow-y: auto; text-align: right;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+            <h3 style="color: var(--accent-emerald); margin: 0;">⚡ إدارة التحدي اليومي المباشر</h3>
+            <button onclick="closeModal('modal-admin-dc')" style="background: none; border: none; color: #ef4444; font-size: 1.3rem; cursor: pointer;">✖</button>
+        </div>
+
+        <div style="background: var(--bg-primary); padding: 12px; border-radius: 12px; border: 1px solid var(--border-card); margin-bottom: 12px;">
+            <label style="font-size: 0.78rem; font-weight: 800; display: block; margin-bottom: 4px;">عنوان التحدي:</label>
+            <input type="text" id="adm-dc-title" placeholder="مثال: تحدي اليوم الأول" class="form-input" style="margin-bottom: 8px; padding: 10px;">
+
+            <label style="font-size: 0.78rem; font-weight: 800; display: block; margin-bottom: 4px;">الجزء المقرر من المنهج:</label>
+            <input type="text" id="adm-dc-topic" placeholder="مثال: تكنولوجيا الألبان - المحاضرة 1 و 2" class="form-input" style="margin-bottom: 8px; padding: 10px;">
+
+            <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-bottom: 8px;">
+                <div>
+                    <label style="font-size: 0.76rem; font-weight: 800; display: block; margin-bottom: 4px;">موعد الانطلاق:</label>
+                    <input type="datetime-local" id="adm-dc-start" class="form-input" style="padding: 9px; font-size: 0.8rem;">
+                </div>
+                <div>
+                    <label style="font-size: 0.76rem; font-weight: 800; display: block; margin-bottom: 4px;">ثواني السؤال:</label>
+                    <input type="number" id="adm-dc-duration" value="15" min="5" max="60" class="form-input" style="padding: 9px; text-align: center;">
+                </div>
+            </div>
+
+            <label style="font-size: 0.78rem; font-weight: 800; display: block; margin-bottom: 4px;">الأسئلة (كل سؤال في سطر):</label>
+            <div style="font-size: 0.7rem; color: var(--accent-gold); margin-bottom: 6px;">
+                الصيغة: <b>السؤال # الإجابة الصح # خطأ1 # خطأ2 # خطأ3</b> (أو <b>السؤال # صح # خطأ</b>)
+            </div>
+            <textarea id="adm-dc-questions-raw" rows="7" placeholder="ما هي درجة بسترة الحليب؟ # 72 م° لمدة 15 ثانية # 100 م° # 50 م° # 37 م°" class="form-input" style="font-size: 0.82rem; line-height: 1.6;"></textarea>
+
+            <button onclick="adminPublishDailyChallenge()" class="btn-submit" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #fff; margin-top: 12px;">
+                🚀 نشر التحدي (وأرشفة السابق تلقائياً)
+            </button>
+            <button onclick="adminArchiveCurrentDailyChallenge()" class="admin-action-btn danger" style="width: 100%; margin-top: 8px; padding: 9px;">
+                📦 إنهاء التحدي الحالي ونقله للأرشيف يدوياً
+            </button>
+        </div>
+    </div>
+</div>
+
+
 <style>
 @keyframes bounceEmoji {
     from { transform: translateY(0) scale(1); }
@@ -4025,5 +4117,6 @@
 <script src="part1.js"></script>
 <script src="part2.js"></script>
 <script src="champions.js"></script>
+<script src="daily_challenge.js"></script>
 </body>
 </html>
