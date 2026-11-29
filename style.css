@@ -3254,3 +3254,19 @@
     70% { box-shadow: 0 0 0 16px rgba(212, 175, 55, 0); }
     100% { box-shadow: 0 0 0 0 rgba(212, 175, 55, 0); }
 }
+/* ===== شجرة البطولة: تابات الأدوار (بدل الأعمدة الأفقية) ===== */
+#cl-bracket-container.cl-bracket-scroll { display: block; overflow: visible; padding: 4px 0 20px; }
+.cl-br-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 8px; direction: rtl; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.cl-br-tabs::-webkit-scrollbar { display: none; }
+.cl-br-tab { flex: 0 0 auto; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border-card); background: var(--bg-secondary); color: var(--text-sub); font-weight: 800; font-size: 0.76rem; cursor: pointer; white-space: nowrap; }
+.cl-br-tab.active { background: linear-gradient(135deg, #d4af37 0%, #aa820a 100%); color: #000; border-color: var(--accent-gold); }
+.cl-br-tab.empty:not(.active) { opacity: 0.55; }
+.cl-br-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; margin-right: 3px; }
+.cl-br-mine-btn { width: 100%; margin: 2px 0 10px; padding: 9px; border-radius: 10px; border: 1.5px solid var(--accent-gold); background: rgba(212, 175, 55, 0.12); color: var(--accent-gold); font-weight: 900; font-size: 0.82rem; cursor: pointer; }
+.cl-br-list { display: flex; flex-direction: column; gap: 10px; }
+.cl-br-card .cl-node-name { max-width: none; flex: 1; font-size: 0.85rem; }
+.cl-br-card .cl-node-img { width: 30px; height: 30px; }
+.cl-br-card .cl-node-team { padding: 9px 12px; }
+.cl-br-card.mine { border-color: var(--accent-gold); box-shadow: 0 0 14px rgba(212, 175, 55, 0.4); }
+.cl-br-mine-tag { background: var(--accent-gold); color: #000; font-weight: 900; font-size: 0.7rem; text-align: center; padding: 2px; }
+.cl-br-empty { text-align: center; padding: 28px 12px; color: var(--text-sub); font-size: 0.85rem; background: var(--bg-secondary); border: 1px dashed var(--border-card); border-radius: 12px; }
