@@ -6946,10 +6946,7 @@ async function executeCoinTransfer() {
         });
 
         // 2. زيادة العملات للمستلم
-        const updatedTargetCoins = (targetUserData.coins || 0) + amount;
-        await db.ref('users/' + targetPhone).update({
-            coins: updatedTargetCoins
-        });
+        await db.ref('users/' + targetPhone + '/coins').transaction(c => (c || 0) + amount);
 
         // 3. إنهاء وإشعار بالنجاح
         showTopToast(`تم إرسال ${amount} عملة بنجاح إلى ${targetUserData.name || 'زميلك'}! 🪙`, 'success');
