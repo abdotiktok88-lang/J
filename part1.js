@@ -4279,7 +4279,7 @@ if (currentUser) {
         
         const isMaster = (currentUser.phone === "01061032507");
         const myRoles = currentUser.admin_roles || [];
-const allTabs = ['users','analytics','academic','store','tickets','broadcast','books','quiz','codes','achievements','ehbed-quiz', 'levels-sys', 'academy', 'science', 'risk-quiz', 'guess-game', 'notifs', 'quotes', 'roles', 'events', 'october', 'exam-stats', 'champions', 'chat'];        
+const allTabs = ['users','analytics','academic','store','tickets','broadcast','books','quiz','codes','achievements','ehbed-quiz', 'levels-sys', 'academy', 'science', 'risk-quiz', 'guess-game', 'notifs', 'quotes', 'roles', 'events', 'october', 'exam-stats', 'champions', 'dc', 'chat'];        
         let firstAllowedTab = null;
 if (tabName === 'chat') { loadAdminChatThreadsList(); }
 
@@ -4330,7 +4330,7 @@ if (tabName === 'chat') { loadAdminChatThreadsList(); }
     }
     
     // إخفاء كل التبويبات تلقائياً عند التبديل
-    ['users','analytics','academic','store','tickets','broadcast','books','quiz','codes','achievements','ehbed-quiz', 'levels-sys', 'academy', 'science', 'risk-quiz', 'guess-game', 'notifs', 'quotes', 'roles', 'events', 'october', 'exam-stats', 'champions'].forEach(t => {
+    ['users','analytics','academic','store','tickets','broadcast','books','quiz','codes','achievements','ehbed-quiz', 'levels-sys', 'academy', 'science', 'risk-quiz', 'guess-game', 'notifs', 'quotes', 'roles', 'events', 'october', 'exam-stats', 'champions', 'dc', 'chat'].forEach(t => {
         const tabBtn = document.getElementById('tab-admin-' + t);
         const tabSec = document.getElementById('admin-section-' + t);
         if (tabBtn) tabBtn.classList.remove('active');
@@ -4354,6 +4354,8 @@ if (tabName === 'chat') { loadAdminChatThreadsList(); }
     if (tabName === 'quotes') { if(typeof loadAdminQuotesList === 'function') loadAdminQuotesList(); }
     if (tabName === 'roles') { loadSubAdminsList(); }
     if (tabName === 'events') { loadAdminEventsList(); }
+    if (tabName === 'chat' && typeof loadAdminChatThreadsList === 'function') { loadAdminChatThreadsList(); }
+    if (tabName === 'dc' && typeof openAdminDailyChallengeManager === 'function') { openAdminDailyChallengeManager(); }
     
     // تفعيل المزامنة اللحظية لإحصائيات الاختبارات
     if (tabName === 'exam-stats') { initAdminExamStatsRealtime(); }
