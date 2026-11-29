@@ -16,6 +16,27 @@ let dcQDeadline = 0;
 let dcQLocked = false;
 let dcRewardBusy = false;
 let dcFinishTried = {};
+let dcLocalResult = null;
+
+// دمج نتيجة الطالب المحلية فوراً (حتى لا ينتظر وصول التحديث من السيرفر)
+function dcApplyLocalResult() {
+    if (!dcCurrentData || !dcLocalResult || !currentUser || !currentUser.phone) return;
+    if (dcLocalResult.id !== (dcCurrentData.id || dcCurrentData.startTimeIso) || dcLocalResult.phone !== currentUser.phone) return;
+    if (!dcCurrentData.participants) dcCurrentData.participants = {};
+    const cur = dcCurrentData.participants[currentUser.phone];
+    if (!cur || cur.finished !== true) {
+        dcCurrentData.participants[currentUser.phone] = Object.assign({}, cur || {}, dcLocalResult.data);
+    }
+}
+
+// إعادة تحميل التحدي مرة واحدة من السيرفر ثم إعادة الرسم
+function dcRefreshOnce() {
+    return db.ref('daily_challenge').once('value').then(snap => {
+        if (dcPlaying) return;
+        dcCurrentData = snap.exists() ? snap.val() : null;
+        renderDailyChallengeScreen();
+    });
+}
 
 // تنظيف بيانات المشاركين قبل عرضها (حماية XSS)
 function dcEsc(v) {
@@ -89,7 +110,7 @@ function switchDCTab(tabName, btnEl) {
 // المزامنة اللحظية مع Firebase
 let dcSyncStarted = false;
 function initDailyChallengeSync() {
-    if (dcSyncStarted) { renderDailyChallengeScreen(); return; }
+    if (dcSyncStarted) { renderDailyChallengeScreen(); dcRefreshOnce(); return; }
     dcSyncStarted = true;
     db.ref('daily_challenge').on('value', snap => {
         dcCurrentData = snap.exists() ? snap.val() : null;
@@ -198,6 +219,7 @@ function dcStopLoop() {
 function renderDailyChallengeScreen() {
     const box = document.getElementById('dc-live-container');
     if (!box) return;
+    dcApplyLocalResult();
     const state = getDCComputedState(dcCurrentData);
     dcLastPhase = state.phase;
 
@@ -413,17 +435,30 @@ function dcFinishPlay() {
         totalTimeMs += Math.min(qSec * 1000, parseInt(times[i]) || qSec * 1000);
     });
 
-    const pRef = db.ref(`daily_challenge/participants/${currentUser.phone}`);
-    pRef.update({
+    const finishData = {
         score: score,
         totalTimeMs: totalTimeMs,
         answeredCount: answered,
         finished: true,
         finishedAt: dcNow()
-    }).then(() => {
+    };
+    dcLocalResult = {
+        id: dc.id || dc.startTimeIso,
+        phone: currentUser.phone,
+        data: Object.assign({
+            phone: currentUser.phone,
+            name: currentUser.name || 'طالب',
+            avatar: currentUser.avatar || 'https://img.icons8.com/fluency/96/user-male.png'
+        }, finishData)
+    };
+    const pRef = db.ref(`daily_challenge/participants/${currentUser.phone}`);
+    pRef.update(finishData).then(() => {
         if (typeof playSuccessSound === 'function') playSuccessSound();
+        dcRefreshOnce();
     }).catch(() => {
+        dcLocalResult = null;
         showTopToast('تعذر تسجيل النتيجة (قد يكون الوقت انتهى)', 'error');
+        dcRefreshOnce();
     });
     renderDailyChallengeScreen();
 }
