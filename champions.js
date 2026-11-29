@@ -252,8 +252,6 @@ function findUserCurrentCLMatch(phone) {
 }
 
 // ================= 2. رسم شجرة البطولة اللحظية (Knockout Bracket) =================
-let clBracketSel = null;
-
 function clEsc(v) {
     return String(v === undefined || v === null ? '' : v)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -266,16 +264,6 @@ function clSafeAvatar(u) {
         ? clEsc(s) : 'https://img.icons8.com/fluency/96/user-male.png';
 }
 
-function clBracketRounds() {
-    const cap = (clTournamentData && clTournamentData.capacity) || 16;
-    return CL_ROUNDS_META[cap] || CL_ROUNDS_META[16];
-}
-
-function clRoundMatchKeys(rKey) {
-    const rMatches = (clTournamentData && clTournamentData.matches && clTournamentData.matches[rKey]) || {};
-    return Object.keys(rMatches).sort((a, b) => parseInt(a.replace('m', '')) - parseInt(b.replace('m', '')));
-}
-
 function clMyPhone() {
     return (typeof currentUser !== 'undefined' && currentUser && currentUser.phone) ? String(currentUser.phone) : null;
 }
@@ -286,48 +274,47 @@ function clIsMyMatch(m) {
     return (m.p1 && String(m.p1.phone) === ph) || (m.p2 && String(m.p2.phone) === ph);
 }
 
-// آخر دور فيه مباراة للطالب الحالي
-function clMyRoundKey() {
-    let found = null;
-    clBracketRounds().forEach(rKey => {
-        const rMatches = clTournamentData.matches[rKey] || {};
-        if (Object.keys(rMatches).some(k => clIsMyMatch(rMatches[k]))) found = rKey;
-    });
-    return found;
-}
-
-// الدور الافتراضي: أول دور فيه مباراة لسه ما خلصتش، وإلا آخر دور فيه مباريات
-function clDefaultRoundKey() {
-    const rounds = clBracketRounds();
-    let lastWithMatches = rounds[0];
-    for (const rKey of rounds) {
-        const keys = clRoundMatchKeys(rKey);
-        if (keys.length === 0) continue;
-        lastWithMatches = rKey;
-        const rMatches = clTournamentData.matches[rKey];
-        if (keys.some(k => rMatches[k].status !== 'finished')) return rKey;
-    }
-    return lastWithMatches;
-}
-
-function clSelectBracketRound(rKey) {
-    if (typeof playClickSound === 'function') playClickSound();
-    clBracketSel = rKey;
-    renderCLBracketTree();
-}
-
 function clShowMyBracketMatch() {
     if (typeof playClickSound === 'function') playClickSound();
-    if (!clTournamentData || !clTournamentData.matches) return;
-    const r = clMyRoundKey();
-    if (!r) {
+    const els = document.querySelectorAll('#cl-bracket-container .cl-wc-card.mine');
+    if (!els.length) {
         if (typeof showTopToast === 'function') showTopToast('مش مسجل في مباريات البطولة دي', 'info');
         return;
     }
-    clBracketSel = r;
-    renderCLBracketTree();
-    const el = document.querySelector('#cl-bracket-container .cl-match-node.mine');
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    els[els.length - 1].scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+}
+
+function clBracketRounds() {
+    const cap = (clTournamentData && clTournamentData.capacity) || 16;
+    return CL_ROUNDS_META[cap] || CL_ROUNDS_META[16];
+}
+
+// كارت مباراة صغير
+function clWcCard(m, isFinal) {
+    if (!m) {
+        return `<div class="cl-wc-card empty"><div class="cl-wc-team"><span class="cl-wc-name">---</span></div><div class="cl-wc-team"><span class="cl-wc-name">---</span></div></div>`;
+    }
+    const isFinished = m.status === 'finished';
+    const isLive = m.status === 'playing' || m.status === 'waiting';
+    const side = (p, score) => {
+        const cls = isFinished ? (m.winnerPhone === (p && p.phone) ? 'winner' : 'eliminated') : '';
+        const name = p ? p.name : '---';
+        const img = (p && p.avatar) ? p.avatar : '';
+        return `<div class="cl-wc-team ${cls}"><img src="${clSafeAvatar(img)}" class="cl-wc-img"><span class="cl-wc-name">${clEsc(name)}</span><span class="cl-wc-score">${score !== undefined ? clEsc(score) : '-'}</span></div>`;
+    };
+    const sched = clEsc(formatCLScheduleText(m.scheduleIso || m.scheduleTime));
+    const meta = isLive ? '<div class="cl-wc-meta live">🔴 مباشر</div>' : (isFinished && m.winReason === 'forfeit' ? '<div class="cl-wc-meta">انسحاب</div>' : '');
+    return `<div class="cl-wc-card ${isLive ? 'live-now' : ''} ${clIsMyMatch(m) ? 'mine' : ''} ${isFinal ? 'final' : ''}" title="${sched}">${side(m.p1, m.p1Score)}${side(m.p2, m.p2Score)}${meta}</div>`;
+}
+
+// عمود دور واحد لنص واحد من الشجرة
+function clWcColumn(rKey, list, half, isLast) {
+    let body = '';
+    list.forEach((m, i) => {
+        const pos = (i % 2 === 0) ? 'first' : 'second';
+        body += `<div class="cl-wc-slot ${isLast ? 'last' : ''} ${pos}"><span class="cl-wc-in"></span>${clWcCard(m, false)}<span class="cl-wc-out"></span><span class="cl-wc-vl"></span></div>`;
+    });
+    return `<div class="cl-wc-col"><div class="cl-wc-head">${CL_ROUND_TITLES[rKey]}</div><div class="cl-wc-body">${body}</div></div>`;
 }
 
 function renderCLBracketTree() {
@@ -340,77 +327,42 @@ function renderCLBracketTree() {
     }
 
     const rounds = clBracketRounds();
-    const validSel = clBracketSel && rounds.includes(clBracketSel);
-    const sel = validSel ? clBracketSel : clDefaultRoundKey();
-    const myRound = clMyRoundKey();
+    const cap = clTournamentData.capacity || 16;
+    const mainRounds = rounds.filter(r => r !== 'final');
+    const sortedList = (rKey, expected) => {
+        const rM = clTournamentData.matches[rKey] || {};
+        const keys = Object.keys(rM).sort((a, b) => parseInt(a.replace('m', '')) - parseInt(b.replace('m', '')));
+        const arr = keys.map(k => rM[k]);
+        while (arr.length < expected) arr.push(null);
+        return arr;
+    };
 
-    // شريط تابات الأدوار
-    let tabs = '<div class="cl-br-tabs">';
-    rounds.forEach(rKey => {
-        const keys = clRoundMatchKeys(rKey);
-        const rMatches = (clTournamentData.matches[rKey]) || {};
-        const anyLive = keys.some(k => rMatches[k].status === 'playing' || rMatches[k].status === 'waiting');
-        const allDone = keys.length > 0 && keys.every(k => rMatches[k].status === 'finished');
-        const badge = anyLive ? ' <span class="cl-br-dot live"></span>' : (allDone ? ' ✓' : '');
-        const mineMark = (rKey === myRound) ? ' ⭐' : '';
-        tabs += `<button class="cl-br-tab ${rKey === sel ? 'active' : ''} ${keys.length === 0 ? 'empty' : ''}" data-round="${rKey}" onclick="clSelectBracketRound('${rKey}')">${CL_ROUND_TITLES[rKey]}${mineMark}${badge}</button>`;
+    let leftHtml = '';
+    let rightCols = [];
+    mainRounds.forEach((rKey, i) => {
+        const expected = Math.max(2, cap / Math.pow(2, i + 1));
+        const all = sortedList(rKey, expected);
+        const half = Math.ceil(all.length / 2);
+        const isLast = (i === mainRounds.length - 1);
+        leftHtml += clWcColumn(rKey, all.slice(0, half), 'left', isLast);
+        rightCols.unshift(clWcColumn(rKey, all.slice(half), 'right', isLast));
     });
-    tabs += '</div>';
 
-    const mineBtn = `<button class="cl-br-mine-btn" onclick="clShowMyBracketMatch()">⭐ مبارياتي</button>`;
+    const finalMatch = sortedList('final', 1)[0];
+    const centerHtml = `<div class="cl-wc-col center"><div class="cl-wc-head final">${CL_ROUND_TITLES.final}</div><div class="cl-wc-body"><div class="cl-wc-slot center"><span class="cl-wc-in l"></span>${clWcCard(finalMatch, true)}<span class="cl-wc-in r"></span></div></div></div>`;
 
-    // كروت الدور المختار
-    const keys = clRoundMatchKeys(sel);
-    const rMatches = clTournamentData.matches[sel] || {};
-    let cards = '';
-    if (keys.length === 0) {
-        cards = '<div class="cl-br-empty">⏳ الدور ده لسه ما بدأش. هيظهر هنا أول ما يتحدد المتأهلين.</div>';
-    } else {
-        keys.forEach(mId => {
-            const m = rMatches[mId];
-            const isFinished = m.status === 'finished';
-            const isLive = m.status === 'playing' || m.status === 'waiting';
+    container.innerHTML = `<button class="cl-br-mine-btn" onclick="clShowMyBracketMatch()">⭐ مبارياتي</button>
+        <div class="cl-wc-scroll"><div class="cl-wc">
+            <div class="cl-wc-side left">${leftHtml}</div>
+            ${centerHtml}
+            <div class="cl-wc-side right">${rightCols.join('')}</div>
+        </div></div>`;
 
-            const p1Name = m.p1 ? m.p1.name : '---';
-            const p2Name = m.p2 ? m.p2.name : '---';
-            const p1Img = (m.p1 && m.p1.avatar) ? m.p1.avatar : '';
-            const p2Img = (m.p2 && m.p2.avatar) ? m.p2.avatar : '';
-
-            const p1Class = isFinished ? (m.winnerPhone === (m.p1 && m.p1.phone) ? 'winner' : 'eliminated') : '';
-            const p2Class = isFinished ? (m.winnerPhone === (m.p2 && m.p2.phone) ? 'winner' : 'eliminated') : '';
-
-            let statusTag = formatCLScheduleText(m.scheduleIso || m.scheduleTime);
-            if (isLive) statusTag = '🔴 مباشر الآن';
-            else if (isFinished) statusTag = m.winReason === 'forfeit' ? 'انتهت (انسحاب)' : 'انتهت';
-
-            const mine = clIsMyMatch(m);
-            cards += `
-            <div class="cl-match-node cl-br-card ${isLive ? 'live-now' : ''} ${mine ? 'mine' : ''}">
-                ${mine ? '<div class="cl-br-mine-tag">⭐ مباراتك</div>' : ''}
-                <div class="cl-node-team ${p1Class}">
-                    <div class="cl-node-info">
-                        <img src="${clSafeAvatar(p1Img)}" class="cl-node-img">
-                        <span class="cl-node-name">${clEsc(p1Name)}</span>
-                    </div>
-                    <span class="cl-node-score">${m.p1Score !== undefined ? clEsc(m.p1Score) : '-'}</span>
-                </div>
-                <div class="cl-node-team ${p2Class}">
-                    <div class="cl-node-info">
-                        <img src="${clSafeAvatar(p2Img)}" class="cl-node-img">
-                        <span class="cl-node-name">${clEsc(p2Name)}</span>
-                    </div>
-                    <span class="cl-node-score">${m.p2Score !== undefined ? clEsc(m.p2Score) : '-'}</span>
-                </div>
-                <div class="cl-node-meta">${clEsc(statusTag)}</div>
-            </div>`;
-        });
-    }
-
-    container.innerHTML = tabs + mineBtn + '<div class="cl-br-list">' + cards + '</div>';
-
-    const activeTab = container.querySelector('.cl-br-tab.active');
-    if (activeTab && activeTab.scrollIntoView) {
-        try { activeTab.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) {}
+    // نبدأ من النص (النهائي)
+    const sc = container.querySelector('.cl-wc-scroll');
+    if (sc && !container.dataset.cx) {
+        sc.scrollLeft = (sc.scrollWidth - sc.clientWidth) / 2;
+        container.dataset.cx = '1';
     }
 }
 
