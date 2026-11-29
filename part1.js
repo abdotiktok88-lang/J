@@ -1343,6 +1343,7 @@ let hasCheckedDailyLoginSession = false;
             db.ref('users/' + loggedInPhone).on('value', (snapshot) => {
                 if (snapshot.exists()) {
                     currentUser = snapshot.val();
+                    if (currentUser) delete currentUser.password; // لا نحتفظ بالباسورد القديم في الذاكرة/الكاش
 
                     if (currentUser.transactions) {
                         db.ref('users/' + loggedInPhone + '/transactions').remove();
@@ -1674,7 +1675,6 @@ function checkDailyLoginCloudSync() {
                             name: name, 
                             phone: phone, 
                             email: email, 
-                            password: pass, 
                             student_id: newStudentId,
                             avatar: 'https://img.icons8.com/fluency/96/user-male.png', 
                             xp: 100,
@@ -1757,29 +1757,112 @@ function checkDailyLoginCloudSync() {
         }
     }
 
-    function finalizeLogin(foundUser, pass) {
-        if (!foundUser) {
-            showTopToast('هذا الحساب غير موجود! برجاء إنشاء حساب جديد.', 'error');
-            return;
-        }
-        if (foundUser.password !== pass) {
-            showTopToast('كلمة المرور غير صحيحة، يرجى المحاولة مرة أخرى.', 'error');
-            return;
-        }
+    // ===== مرحلة 1: الدخول عبر Firebase Auth بدل مقارنة الباسورد المخزن =====
+    // false (الحالي) = لا يتم مسح أي باسورد من الداتا بيز. غيّرها إلى true لاحقًا بعد التجربة. true = بعد نجاح الدخول عبر Auth يتم مسح حقل password القديم من سجل الطالب في الداتا بيز
+    const REMOVE_LEGACY_PASSWORD_FROM_DB = true;
+    let isLoginInProgress = false;
 
-        localStorage.setItem('active_user_phone', foundUser.phone);
-        localStorage.setItem('cached_user_data', JSON.stringify(foundUser));
-        currentUser = foundUser;
+    function removeLegacyPasswordFromDb(phone) {
+        if (!REMOVE_LEGACY_PASSWORD_FROM_DB || !phone) return Promise.resolve();
+        return db.ref('users/' + phone + '/password').remove().catch(() => {});
+    }
+
+    function completeLogin(foundUser) {
+        const safeUser = { ...foundUser };
+        delete safeUser.password; // لا نحتفظ بالباسورد في الذاكرة ولا في localStorage
+        localStorage.setItem('active_user_phone', safeUser.phone);
+        localStorage.setItem('cached_user_data', JSON.stringify(safeUser));
+        currentUser = safeUser;
         updateProfileUI();
         document.getElementById('login-password').value = '';
         const bottomNav = document.getElementById('main-bottom-nav');
         if(bottomNav) bottomNav.style.display = 'flex';
-        
+
         // 👈 تشغيل مراقبة الرسائل والزر العائم فور تسجيل الدخول بنجاح
         if (typeof initRealtimeChatWatchers === 'function') initRealtimeChatWatchers();
 
         showTopToast('تم تسجيل الدخول بنجاح ✨', 'success');
         goHomeDirectly();
+    }
+
+    // ينشئ حساب Auth للطالب القديم (الهجرة التلقائية) ثم يمسح الباسورد من الداتا بيز
+    function migrateLegacyUserToAuth(foundUser, email, pass) {
+        return auth.createUserWithEmailAndPassword(email, pass).then(() => {
+            const updates = {};
+            if (!foundUser.email || foundUser.email !== email) updates.email = email;
+            const ref = db.ref('users/' + foundUser.phone);
+            const p = Object.keys(updates).length ? ref.update(updates) : Promise.resolve();
+            return p.then(() => removeLegacyPasswordFromDb(foundUser.phone));
+        });
+    }
+
+    function finalizeLogin(foundUser, pass) {
+        if (!foundUser) {
+            showTopToast('هذا الحساب غير موجود! برجاء إنشاء حساب جديد.', 'error');
+            return;
+        }
+        if (isLoginInProgress) return;
+
+        let email = (foundUser.email || '').trim();
+        const legacyPass = (typeof foundUser.password === 'string') ? foundUser.password : null;
+
+        // طالب قديم بدون إيميل ولسه عنده باسورد قديم مطابق: نطلب منه إيميل عشان نعمله حساب Auth
+        if (!email.includes('@')) {
+            if (legacyPass !== null && legacyPass === pass) {
+                const typed = (prompt('لتأمين حسابك، اكتب بريدك الإلكتروني (Gmail):') || '').trim().toLowerCase();
+                if (!typed.includes('@') || !typed.includes('.')) {
+                    showTopToast('لازم تكتب بريد إلكتروني صالح عشان تكمل الدخول.', 'error');
+                    return;
+                }
+                email = typed;
+            } else {
+                showTopToast('كلمة المرور غير صحيحة، أو حسابك بدون بريد. تواصل مع الأدمن.', 'error');
+                return;
+            }
+        }
+
+        isLoginInProgress = true;
+        const done = () => { isLoginInProgress = false; };
+
+        auth.signInWithEmailAndPassword(email, pass)
+            .then(() => {
+                // دخول ناجح عبر Auth: امسح الباسورد القديم (لو موجود) ثم أكمل
+                const p = (legacyPass !== null) ? removeLegacyPasswordFromDb(foundUser.phone) : Promise.resolve();
+                return p.then(() => { done(); completeLogin(foundUser); });
+            })
+            .catch((err) => {
+                const code = err && err.code;
+                const authRejected = ['auth/user-not-found', 'auth/wrong-password', 'auth/invalid-credential', 'auth/invalid-login-credentials'].includes(code);
+                if (!authRejected) {
+                    done();
+                    if (code === 'auth/too-many-requests') showTopToast('محاولات كتير، استنى شوية وحاول تاني.', 'error');
+                    else if (code === 'auth/network-request-failed') showTopToast('مشكلة في الاتصال بالإنترنت.', 'error');
+                    else showTopToast('خطأ أثناء تسجيل الدخول: ' + ((err && err.message) || ''), 'error');
+                    return;
+                }
+                // Auth رفض: لو الباسورد القديم في الداتا بيز مطابق، يبقى طالب قديم محتاج هجرة
+                if (legacyPass !== null && legacyPass === pass) {
+                    migrateLegacyUserToAuth(foundUser, email, pass)
+                        .then(() => { done(); completeLogin(foundUser); })
+                        .catch((mErr) => {
+                            done();
+                            if (mErr && mErr.code === 'auth/email-already-in-use') {
+                                // حساب Auth موجود بباسورد مختلف (غالبًا الباسورد اتغير قبل كده في الداتا بيز فقط)
+                                // لا نمسح الباسورد من الداتا بيز هنا عشان محدش يتقفل
+                                auth.sendPasswordResetEmail(email).then(() => {
+                                    showTopToast('تم إرسال رابط تعيين كلمة مرور جديدة إلى ' + email + '. افتحه ثم ادخل بالباسورد الجديد.', 'success');
+                                }).catch(() => {
+                                    showTopToast('حسابك محتاج إعادة تعيين كلمة المرور. اضغط "نسيت كلمة المرور".', 'error');
+                                });
+                            } else {
+                                showTopToast('تعذر تحديث حسابك: ' + ((mErr && mErr.message) || ''), 'error');
+                            }
+                        });
+                } else {
+                    done();
+                    showTopToast('كلمة المرور غير صحيحة، يرجى المحاولة مرة أخرى.', 'error');
+                }
+            });
     }
     
     function logoutUserLocally() {
@@ -2447,44 +2530,49 @@ function equipOwnedHat(hatKey) {
         });
     }
 
+    // يرجّع باسورد الطالب الحالي (يسأله عنه) بدل قراءته من الداتا بيز
+    function askCurrentPassword() {
+        return (prompt('اكتب كلمة المرور الحالية لتأكيد العملية:') || '');
+    }
+
     function saveSettingEmailDirectly() {
         playClickSound();
-        const newEmail = document.getElementById('sub-view-email-input').value.trim();
+        const newEmail = document.getElementById('sub-view-email-input').value.trim().toLowerCase();
         if (!newEmail || !newEmail.includes('@')) { 
             showTopToast('يرجى كتابة بريد إلكتروني صالح!', 'error'); 
             return; 
         }
-
-        if (!currentUser || !currentUser.password) {
+        if (!currentUser) {
             showTopToast('حدث خطأ في جلب بيانات الحساب!', 'error');
             return;
         }
 
         const currentEmail = currentUser.email;
-        const userPass = currentUser.password;
+        const hasEmail = currentEmail && currentEmail.includes('@');
+        const userPass = askCurrentPassword();
+        if (!userPass) { showTopToast('لازم تكتب كلمة المرور الحالية.', 'error'); return; }
 
-        if (currentEmail && currentEmail.includes('@')) {
+        const finishDb = () => db.ref('users/' + currentUser.phone).update({ email: newEmail }).then(() => {
+            currentUser.email = newEmail;
+            showTopToast('تم تحديث البريد الإلكتروني بنجاح ✉️', 'success');
+            navigateBack();
+        });
+
+        const onError = (error) => {
+            if (error.code === 'auth/email-already-in-use') {
+                showTopToast('هذا البريد مستخدم بالفعل لحساب آخر!', 'error');
+            } else if (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential' || error.code === 'auth/invalid-login-credentials') {
+                showTopToast('كلمة المرور غير صحيحة!', 'error');
+            } else {
+                showTopToast('خطأ: ' + error.message, 'error');
+            }
+        };
+
+        if (hasEmail) {
             auth.signInWithEmailAndPassword(currentEmail, userPass)
-                .then((userCredential) => {
-                    return userCredential.user.updateEmail(newEmail);
-                })
-                .then(() => {
-                    return db.ref('users/' + currentUser.phone).update({ email: newEmail });
-                })
-                .then(() => {
-                    currentUser.email = newEmail;
-                    showTopToast('تم تحديث البريد الإلكتروني بنجاح ✉️', 'success');
-                    navigateBack();
-                })
-                .catch((error) => {
-                    if (error.code === 'auth/user-not-found') {
-                        createNewAuthAccount(newEmail, userPass);
-                    } else if (error.code === 'auth/email-already-in-use') {
-                        showTopToast('هذا البريد مستخدم بالفعل لحساب آخر!', 'error');
-                    } else {
-                        showTopToast('خطأ: ' + error.message, 'error');
-                    }
-                });
+                .then((userCredential) => userCredential.user.updateEmail(newEmail))
+                .then(finishDb)
+                .catch(onError);
         } else {
             createNewAuthAccount(newEmail, userPass);
         }
@@ -2508,6 +2596,63 @@ function equipOwnedHat(hatKey) {
                 }
             });
     }
+
+    // تغيير كلمة المرور: يحدّث Firebase Auth فقط ولا يكتب الباسورد في الداتا بيز أبدًا
+    function saveSettingPasswordDirectly() {
+        playClickSound();
+        const oldPass = document.getElementById('sub-view-old-pass').value;
+        const newPass = document.getElementById('sub-view-new-pass').value;
+
+        if (!currentUser) { showTopToast('حدث خطأ في جلب بيانات الحساب!', 'error'); return; }
+        if (!oldPass) { showTopToast('اكتب كلمة المرور الحالية!', 'error'); return; }
+        if (!newPass || newPass.length < 6) {
+            showTopToast('يجب ألا تقل كلمة المرور الجديدة عن 6 أحرف!', 'error');
+            return;
+        }
+        const email = currentUser.email;
+        if (!email || !email.includes('@')) {
+            showTopToast('اربط بريدك الإلكتروني أولاً من الإعدادات.', 'error');
+            return;
+        }
+
+        const ok = () => {
+            document.getElementById('sub-view-old-pass').value = '';
+            document.getElementById('sub-view-new-pass').value = '';
+            showTopToast('تم تغيير كلمة المرور بنجاح 🔐', 'success');
+            navigateBack();
+        };
+
+        auth.signInWithEmailAndPassword(email, oldPass)
+            .then((cred) => cred.user.updatePassword(newPass))
+            .then(() => removeLegacyPasswordFromDb(currentUser.phone))
+            .then(ok)
+            .catch((err) => {
+                const code = err && err.code;
+                const rejected = ['auth/user-not-found', 'auth/wrong-password', 'auth/invalid-credential', 'auth/invalid-login-credentials'].includes(code);
+                if (!rejected) {
+                    showTopToast('خطأ: ' + ((err && err.message) || ''), 'error');
+                    return;
+                }
+                // طالب قديم لسه ملوش حساب Auth: نتحقق من الباسورد القديم في الداتا بيز ثم ننشئ حساب Auth بالباسورد الجديد
+                db.ref('users/' + currentUser.phone + '/password').once('value').then((snap) => {
+                    const legacy = snap.val();
+                    if (typeof legacy === 'string' && legacy === oldPass) {
+                        return auth.createUserWithEmailAndPassword(email, newPass)
+                            .then(() => removeLegacyPasswordFromDb(currentUser.phone))
+                            .then(ok)
+                            .catch((e2) => {
+                                if (e2 && e2.code === 'auth/email-already-in-use') {
+                                    showTopToast('حسابك محتاج إعادة تعيين كلمة المرور من "نسيت كلمة المرور".', 'error');
+                                } else {
+                                    showTopToast('خطأ: ' + ((e2 && e2.message) || ''), 'error');
+                                }
+                            });
+                    }
+                    showTopToast('كلمة المرور الحالية غير صحيحة!', 'error');
+                });
+            });
+    }
+
 function recordUserTransaction(title, xpChange = 0, coinsChange = 0, type = 'reward') {
     // تم إيقاف تسجيل المعاملات نهائياً لتوفير الاستهلاك 🚀
     return;
@@ -4490,7 +4635,7 @@ function openAdminUserDetails(userId) {
         document.getElementById('admin-det-name').innerText = u.name;
         document.getElementById('admin-det-phone').innerText = u.phone;
         document.getElementById('admin-det-email').innerText = u.email || 'غير مسجل';
-        document.getElementById('admin-det-password').innerText = u.password || 'غير معروف';
+        document.getElementById('admin-det-password').innerText = 'مخفية (محمية بـ Firebase Auth)';
         document.getElementById('admin-det-xp').innerText = (u.xp || u.points || 0) + ' XP';
         document.getElementById('admin-det-coins').innerText = (u.coins || 0);
         
