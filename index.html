@@ -3376,6 +3376,97 @@
         <div id="dc-archive-list"></div>
     </div>
 </div>
+<!-- ================= شاشة دوري أبطال الدفعة ================= -->
+<div id="view-champions-league" class="view-section" style="display: none; padding-bottom: 85px;">
+    <div class="cl-tabs">
+        <button class="cl-tab-btn active" onclick="switchCLTab('my-match', this)">⚔️ مباراتي</button>
+        <button class="cl-tab-btn" onclick="switchCLTab('bracket', this)">🏆 شجرة البطولة</button>
+        <button class="cl-tab-btn" onclick="switchCLTab('rules', this)">🏅 الجوائز</button>
+    </div>
+
+    <!-- تبويب 1: مباراتي / التسجيل -->
+    <div id="cl-tab-my-match" class="cl-tab-content">
+        <div id="cl-dynamic-stage-box"></div>
+    </div>
+
+    <!-- تبويب 2: شجرة البطولة اللحظية -->
+    <div id="cl-tab-bracket" class="cl-tab-content" style="display: none;">
+        <div style="font-size: 0.75rem; color: var(--text-sub); text-align: center; margin-bottom: 8px;">
+            🔄 الشجرة تتحدث تلقائياً ولحظياً مع كل هدف ونتيجة (اسحب يميناً ويساراً لعرض الأدوار)
+        </div>
+        <div id="cl-bracket-container" class="cl-bracket-scroll"></div>
+    </div>
+
+    <!-- تبويب 3: الجوائز والقوانين -->
+    <div id="cl-tab-rules" class="cl-tab-content" style="display: none;">
+        <div class="auth-card" style="text-align: right; line-height: 1.7;">
+            <h4 style="color: var(--accent-gold); margin-top: 0;">🏆 جوائز دوري أبطال الدفعة</h4>
+            <p style="font-size: 0.85rem; margin: 6px 0;">🥇 <b>البطل (المركز الأول):</b> لقب حصري <b>"بطل الأبطال 👑"</b> + <b>3000 XP</b> + <b>1500 عملة</b>.</p>
+            <p style="font-size: 0.85rem; margin: 6px 0;">🥈 <b>الوصيف (المركز الثاني):</b> <b>1500 XP</b> + <b>750 عملة</b>.</p>
+            <p style="font-size: 0.85rem; margin: 6px 0;">🥉 <b>نصف النهائي:</b> <b>750 XP</b> + <b>300 عملة</b>.</p>
+            <hr style="border-color: var(--border-card); margin: 12px 0;">
+            <h4 style="color: var(--accent-emerald); margin-top: 0;">📜 قوانين المواجهة المباشرة (Live)</h4>
+            <ul style="font-size: 0.8rem; color: var(--text-sub); padding-right: 18px; margin: 0;">
+                <li>البطولة بنظام <b>خروج المغلوب المباشر</b> (الخاسر يودع البطولة فوراً).</li>
+                <li>كل مباراة لها <b>موعد محدد</b> يظهر في بطاقتك.</li>
+                <li>أول لاعب يدخل المباراة في موعدها ينتظر خصمه لمدة <b>5 دقائق كحد أقصى</b>؛ إذا لم يدخل الخصم يتأهل المنتظر فوراً بالانسحاب.</li>
+                <li>تتكون المباراة من <b>10 أسئلة مباشرة</b> (15 ثانية لكل سؤال).</li>
+                <li>في حالة <b>التعادل</b> في النتيجة بعد الـ 10 أسئلة، يظهر فوراً <b>سؤال سرعة حاسم (الهدف الذهبي ⚡)</b>؛ أول لاعب يجيبه إجابة صحيحة يفوز ويتأهل فوراً!</li>
+                <li>الخروج من التطبيق أو إغلاق الشاشة أثناء المباراة يُحتسب انسحاباً.</li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+<!-- ================= شاشة المباراة المباشرة (Live Match Arena) ================= -->
+<div id="view-cl-arena" class="view-section" style="display: none; padding-bottom: 40px;">
+    <!-- حالة انتظار الخصم 5 دقائق -->
+    <div id="cl-arena-waiting" class="auth-card" style="text-align: center; padding: 28px 16px; display: none;">
+        <div class="cl-pulse-ring">⏳</div>
+        <h3 style="color: var(--accent-gold); margin: 0 0 6px;">أنت جاهز في أرض الملعب!</h3>
+        <p style="font-size: 0.82rem; color: var(--text-sub); margin-bottom: 14px;">
+            في انتظار دخول خصمك <b id="cl-wait-opp-name" style="color: #fff;">...</b> لبدء المباراة فوراً
+        </p>
+        <div style="font-size: 2rem; font-weight: 900; color: #ef4444; font-family: monospace; margin-bottom: 12px;" id="cl-wait-timer">05:00</div>
+        <p style="font-size: 0.75rem; color: var(--accent-emerald);">إذا لم يدخل الخصم قبل انتهاء العداد ستفوز وتصعد تلقائياً</p>
+    </div>
+
+    <!-- حالة اللعب المباشر -->
+    <div id="cl-arena-playing" style="display: none;">
+        <!-- شريط النتيجة اللحظي -->
+        <div style="display: flex; align-items: center; justify-content: space-between; background: var(--bg-secondary); border: 1.5px solid var(--accent-gold); border-radius: 14px; padding: 10px 12px; margin-bottom: 12px;">
+            <div style="display: flex; align-items: center; gap: 6px;">
+                <img id="cl-live-p1-img" src="" style="width: 32px; height: 32px; border-radius: 50%; object-fit: cover;">
+                <div>
+                    <div id="cl-live-p1-name" style="font-size: 0.75rem; font-weight: 900;">أنت</div>
+                    <div id="cl-live-p1-score" style="font-size: 1rem; font-weight: 900; color: var(--accent-emerald);">0</div>
+                </div>
+            </div>
+            <div style="text-align: center;">
+                <div id="cl-live-q-badge" style="font-size: 0.72rem; font-weight: 800; color: var(--accent-gold);">سؤال 1 / 10</div>
+                <div id="cl-live-q-timer" style="font-size: 1.2rem; font-weight: 900; color: #ef4444;">15s</div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 6px; text-align: left;">
+                <div>
+                    <div id="cl-live-p2-name" style="font-size: 0.75rem; font-weight: 900;">الخصم</div>
+                    <div id="cl-live-p2-score" style="font-size: 1rem; font-weight: 900; color: #3b82f6;">0</div>
+                </div>
+                <img id="cl-live-p2-img" src="" style="width: 32px; height: 32px; border-radius: 50%; object-fit: cover;">
+            </div>
+        </div>
+
+        <!-- صندوق السؤال -->
+        <div class="auth-card" style="padding: 16px;">
+            <div id="cl-golden-goal-banner" style="display: none; background: linear-gradient(135deg, #ef4444, #b91c1c); color: #fff; text-align: center; padding: 6px; border-radius: 8px; font-weight: 900; font-size: 0.85rem; margin-bottom: 10px;">
+                ⚡ تعادل! سؤال السرعة الحاسم (أول إجابة صحيحة تفوز فوراً) ⚡
+            </div>
+            <h4 id="cl-live-q-text" style="font-size: 0.95rem; line-height: 1.6; margin: 0 0 14px; color: var(--text-main);"></h4>
+            <div id="cl-live-options" style="display: flex; flex-direction: column; gap: 9px;"></div>
+            <div id="cl-live-status-msg" style="text-align: center; font-size: 0.8rem; font-weight: 800; color: var(--accent-gold); margin-top: 12px;"></div>
+        </div>
+    </div>
+</div>
+
 </div> <!-- نهاية container الرئيسي -->
 
 <!-- الزر العائم للشات والدعم (أسفل يسار الشاشة) -->
@@ -3629,99 +3720,6 @@
         <div id="dynamic-slot-popup-content"></div>
     </div>
 </div>
-
-<!-- ================= شاشة دوري أبطال الدفعة ================= -->
-<div id="view-champions-league" class="view-section" style="display: none; padding-bottom: 85px;">
-    <div class="cl-tabs">
-        <button class="cl-tab-btn active" onclick="switchCLTab('my-match', this)">⚔️ مباراتي</button>
-        <button class="cl-tab-btn" onclick="switchCLTab('bracket', this)">🏆 شجرة البطولة</button>
-        <button class="cl-tab-btn" onclick="switchCLTab('rules', this)">🏅 الجوائز</button>
-    </div>
-
-    <!-- تبويب 1: مباراتي / التسجيل -->
-    <div id="cl-tab-my-match" class="cl-tab-content">
-        <div id="cl-dynamic-stage-box"></div>
-    </div>
-
-    <!-- تبويب 2: شجرة البطولة اللحظية -->
-    <div id="cl-tab-bracket" class="cl-tab-content" style="display: none;">
-        <div style="font-size: 0.75rem; color: var(--text-sub); text-align: center; margin-bottom: 8px;">
-            🔄 الشجرة تتحدث تلقائياً ولحظياً مع كل هدف ونتيجة (اسحب يميناً ويساراً لعرض الأدوار)
-        </div>
-        <div id="cl-bracket-container" class="cl-bracket-scroll"></div>
-    </div>
-
-    <!-- تبويب 3: الجوائز والقوانين -->
-    <div id="cl-tab-rules" class="cl-tab-content" style="display: none;">
-        <div class="auth-card" style="text-align: right; line-height: 1.7;">
-            <h4 style="color: var(--accent-gold); margin-top: 0;">🏆 جوائز دوري أبطال الدفعة</h4>
-            <p style="font-size: 0.85rem; margin: 6px 0;">🥇 <b>البطل (المركز الأول):</b> لقب حصري <b>"بطل الأبطال 👑"</b> + <b>3000 XP</b> + <b>1500 عملة</b>.</p>
-            <p style="font-size: 0.85rem; margin: 6px 0;">🥈 <b>الوصيف (المركز الثاني):</b> <b>1500 XP</b> + <b>750 عملة</b>.</p>
-            <p style="font-size: 0.85rem; margin: 6px 0;">🥉 <b>نصف النهائي:</b> <b>750 XP</b> + <b>300 عملة</b>.</p>
-            <hr style="border-color: var(--border-card); margin: 12px 0;">
-            <h4 style="color: var(--accent-emerald); margin-top: 0;">📜 قوانين المواجهة المباشرة (Live)</h4>
-            <ul style="font-size: 0.8rem; color: var(--text-sub); padding-right: 18px; margin: 0;">
-                <li>البطولة بنظام <b>خروج المغلوب المباشر</b> (الخاسر يودع البطولة فوراً).</li>
-                <li>كل مباراة لها <b>موعد محدد</b> يظهر في بطاقتك.</li>
-                <li>أول لاعب يدخل المباراة في موعدها ينتظر خصمه لمدة <b>5 دقائق كحد أقصى</b>؛ إذا لم يدخل الخصم يتأهل المنتظر فوراً بالانسحاب.</li>
-                <li>تتكون المباراة من <b>10 أسئلة مباشرة</b> (15 ثانية لكل سؤال).</li>
-                <li>في حالة <b>التعادل</b> في النتيجة بعد الـ 10 أسئلة، يظهر فوراً <b>سؤال سرعة حاسم (الهدف الذهبي ⚡)</b>؛ أول لاعب يجيبه إجابة صحيحة يفوز ويتأهل فوراً!</li>
-                <li>الخروج من التطبيق أو إغلاق الشاشة أثناء المباراة يُحتسب انسحاباً.</li>
-            </ul>
-        </div>
-    </div>
-</div>
-
-<!-- ================= شاشة المباراة المباشرة (Live Match Arena) ================= -->
-<div id="view-cl-arena" class="view-section" style="display: none; padding-bottom: 40px;">
-    <!-- حالة انتظار الخصم 5 دقائق -->
-    <div id="cl-arena-waiting" class="auth-card" style="text-align: center; padding: 28px 16px; display: none;">
-        <div class="cl-pulse-ring">⏳</div>
-        <h3 style="color: var(--accent-gold); margin: 0 0 6px;">أنت جاهز في أرض الملعب!</h3>
-        <p style="font-size: 0.82rem; color: var(--text-sub); margin-bottom: 14px;">
-            في انتظار دخول خصمك <b id="cl-wait-opp-name" style="color: #fff;">...</b> لبدء المباراة فوراً
-        </p>
-        <div style="font-size: 2rem; font-weight: 900; color: #ef4444; font-family: monospace; margin-bottom: 12px;" id="cl-wait-timer">05:00</div>
-        <p style="font-size: 0.75rem; color: var(--accent-emerald);">إذا لم يدخل الخصم قبل انتهاء العداد ستفوز وتصعد تلقائياً</p>
-    </div>
-
-    <!-- حالة اللعب المباشر -->
-    <div id="cl-arena-playing" style="display: none;">
-        <!-- شريط النتيجة اللحظي -->
-        <div style="display: flex; align-items: center; justify-content: space-between; background: var(--bg-secondary); border: 1.5px solid var(--accent-gold); border-radius: 14px; padding: 10px 12px; margin-bottom: 12px;">
-            <div style="display: flex; align-items: center; gap: 6px;">
-                <img id="cl-live-p1-img" src="" style="width: 32px; height: 32px; border-radius: 50%; object-fit: cover;">
-                <div>
-                    <div id="cl-live-p1-name" style="font-size: 0.75rem; font-weight: 900;">أنت</div>
-                    <div id="cl-live-p1-score" style="font-size: 1rem; font-weight: 900; color: var(--accent-emerald);">0</div>
-                </div>
-            </div>
-            <div style="text-align: center;">
-                <div id="cl-live-q-badge" style="font-size: 0.72rem; font-weight: 800; color: var(--accent-gold);">سؤال 1 / 10</div>
-                <div id="cl-live-q-timer" style="font-size: 1.2rem; font-weight: 900; color: #ef4444;">15s</div>
-            </div>
-            <div style="display: flex; align-items: center; gap: 6px; text-align: left;">
-                <div>
-                    <div id="cl-live-p2-name" style="font-size: 0.75rem; font-weight: 900;">الخصم</div>
-                    <div id="cl-live-p2-score" style="font-size: 1rem; font-weight: 900; color: #3b82f6;">0</div>
-                </div>
-                <img id="cl-live-p2-img" src="" style="width: 32px; height: 32px; border-radius: 50%; object-fit: cover;">
-            </div>
-        </div>
-
-        <!-- صندوق السؤال -->
-        <div class="auth-card" style="padding: 16px;">
-            <div id="cl-golden-goal-banner" style="display: none; background: linear-gradient(135deg, #ef4444, #b91c1c); color: #fff; text-align: center; padding: 6px; border-radius: 8px; font-weight: 900; font-size: 0.85rem; margin-bottom: 10px;">
-                ⚡ تعادل! سؤال السرعة الحاسم (أول إجابة صحيحة تفوز فوراً) ⚡
-            </div>
-            <h4 id="cl-live-q-text" style="font-size: 0.95rem; line-height: 1.6; margin: 0 0 14px; color: var(--text-main);"></h4>
-            <div id="cl-live-options" style="display: flex; flex-direction: column; gap: 9px;"></div>
-            <div id="cl-live-status-msg" style="text-align: center; font-size: 0.8rem; font-weight: 800; color: var(--accent-gold); margin-top: 12px;"></div>
-        </div>
-    </div>
-</div>
-
-</div> <!-- نهاية container الرئيسي -->
 
 <!-- الزر العائم للشات والدعم (أسفل يسار الشاشة) -->
 <div id="main-floating-chat-btn" class="floating-chat-btn" onclick="handleFloatingChatClick()" title="الرسائل والدعم" style="display: none;">
