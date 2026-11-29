@@ -1,14 +1,21 @@
 // ============================================================================
-// ⚡ محرك التحدي اليومي المباشر (Daily Live Quiz Challenge)
+// ⚡ محرك التحدي اليومي المفتوح بمدة زمنية (Timed Open Daily Challenge)
 // ============================================================================
 
+const DC_ADMIN_UID = 'PKa6jATfxnScf9JcjzdlQFvpxGF2';
 let dcCurrentData = null;
 let dcArchiveData = {};
-let dcLiveLoopInterval = null;
-let dcRenderedQIdx = -1;
-let dcAnsweredQMap = {};
-let dcLocalUserAnswers = {};
-let dcCurrentQOpenedAt = 0;
+let dcLoopInterval = null;
+let dcLastPhase = null;
+let dcPlaying = false;
+let dcPlayIdx = 0;
+let dcPlayAnswers = {};
+let dcPlayTimes = {};
+let dcQOpenedAt = 0;
+let dcQDeadline = 0;
+let dcQLocked = false;
+let dcRewardBusy = false;
+let dcFinishTried = {};
 
 // تنظيف بيانات المشاركين قبل عرضها (حماية XSS)
 function dcEsc(v) {
@@ -19,10 +26,49 @@ function dcSafeAvatar(u) {
     return /^(https:\/\/|data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+\/=]+$)/.test(s) ? dcEsc(s) : 'https://img.icons8.com/fluency/96/user-male.png';
 }
 
+function dcNow() {
+    return (typeof getRealTimeMs === 'function') ? getRealTimeMs() : Date.now();
+}
+function dcIsAdmin() {
+    return !!(typeof auth !== 'undefined' && auth.currentUser && auth.currentUser.uid === DC_ADMIN_UID);
+}
+function dcNum(v) {
+    const n = parseInt(v, 10);
+    return (isFinite(n) && n > 0) ? n : 0;
+}
+function dcFmtClock(ms) {
+    const diff = Math.max(0, ms);
+    const h = Math.floor(diff / 3600000);
+    const m = Math.floor((diff % 3600000) / 60000);
+    const s = Math.floor((diff % 60000) / 1000);
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+function dcStorageKey(prefix) {
+    return `${prefix}_${(dcCurrentData && (dcCurrentData.id || dcCurrentData.startTimeIso)) || 'x'}_${currentUser.phone}`;
+}
+
+// جوائز المراكز الثلاثة الأولى: [{coins, xp}, ...]
+function dcGetPrizes(dc) {
+    const pr = (dc && dc.prizes) || {};
+    return [1, 2, 3].map(i => {
+        const p = pr['p' + i] || {};
+        return { coins: dcNum(p.coins), xp: dcNum(p.xp) };
+    });
+}
+function dcHasPrizes(dc) {
+    return dcGetPrizes(dc).some(p => p.coins > 0 || p.xp > 0);
+}
+function dcPrizeText(p) {
+    const parts = [];
+    if (p.coins > 0) parts.push(`${p.coins} 💸`);
+    if (p.xp > 0) parts.push(`${p.xp} XP`);
+    return parts.length ? parts.join(' + ') : '—';
+}
+
 // فتح شاشة التحدي اليومي
 function openDailyChallengeView() {
     if (typeof playClickSound === 'function') playClickSound();
-    navigateTo('view-daily-challenge', 'التحدي اليومي المباشر ⚡', 'منافسة جماعية متزامنة على المنهج');
+    navigateTo('view-daily-challenge', 'التحدي اليومي المفتوح ⚡', 'العب مرة واحدة قبل انتهاء الوقت وتصدّر القائمة');
     initDailyChallengeSync();
 }
 
@@ -41,252 +87,285 @@ function switchDCTab(tabName, btnEl) {
 }
 
 // المزامنة اللحظية مع Firebase
+let dcSyncStarted = false;
 function initDailyChallengeSync() {
+    if (dcSyncStarted) { renderDailyChallengeScreen(); return; }
+    dcSyncStarted = true;
     db.ref('daily_challenge').on('value', snap => {
         dcCurrentData = snap.exists() ? snap.val() : null;
         renderDailyChallengeScreen();
     });
 }
 
-// تحديد حالة التحدي بناءً على وقت السيرفر الحقيقي
+// تحديد حالة التحدي: idle / waiting / open / ended (بوقت السيرفر)
 function getDCComputedState(dc) {
     if (!dc || !dc.title || !Array.isArray(dc.questions) || dc.questions.length === 0) {
         return { phase: 'idle' };
     }
-    const now = (typeof getRealTimeMs === 'function') ? getRealTimeMs() : Date.now();
+    const now = dcNow();
     const startMs = Date.parse(dc.startTimeIso);
     if (isNaN(startMs)) return { phase: 'idle' };
-
     const qDurationSec = parseInt(dc.questionDurationSec) || 15;
-    const totalDurationMs = dc.questions.length * qDurationSec * 1000;
-    const endMs = startMs + totalDurationMs;
+    const endMs = Number(dc.endAtMs) > 0 ? Number(dc.endAtMs) : startMs + dc.questions.length * qDurationSec * 1000;
 
-    if (dc.status === 'ended' || now >= endMs) {
-        return { phase: 'ended', startMs, endMs, qDurationSec };
-    }
-    if (now < startMs) {
-        return { phase: 'waiting', startMs, endMs, qDurationSec };
-    }
-    const elapsedMs = now - startMs;
-    const currentQIdx = Math.min(dc.questions.length - 1, Math.floor(elapsedMs / (qDurationSec * 1000)));
-    const qStartMs = startMs + (currentQIdx * qDurationSec * 1000);
-    const qRemainingSec = Math.max(0, Math.ceil((qStartMs + qDurationSec * 1000 - now) / 1000));
-
-    return {
-        phase: 'playing',
-        startMs,
-        endMs,
-        qDurationSec,
-        currentQIdx,
-        qRemainingSec
-    };
+    if (dc.status === 'ended' || now >= endMs) return { phase: 'ended', startMs, endMs, qDurationSec, now };
+    if (now < startMs) return { phase: 'waiting', startMs, endMs, qDurationSec, now };
+    return { phase: 'open', startMs, endMs, qDurationSec, now };
 }
 
-// رسم الشاشة الرئيسية للتحدي اليومي
+// الطالب أنهى اللعب؟
+function dcIsFinished(p, totalQs) {
+    if (!p) return false;
+    if (p.finished === true) return true;
+    return p.finished === undefined && (parseInt(p.answeredCount) || 0) >= totalQs && totalQs > 0;
+}
+
+// الترتيب: الأعلى درجة ثم الأسرع زمناً (المنتهون فقط)
+function dcRankedPlayers(dc) {
+    const totalQs = (dc.questions || []).length;
+    const obj = dc.participants || {};
+    return Object.keys(obj).map(k => Object.assign({ phone: k }, obj[k]))
+        .filter(p => dcIsFinished(p, totalQs))
+        .sort((a, b) => {
+            if ((b.score || 0) !== (a.score || 0)) return (b.score || 0) - (a.score || 0);
+            if ((a.totalTimeMs || 0) !== (b.totalTimeMs || 0)) return (a.totalTimeMs || 0) - (b.totalTimeMs || 0);
+            return (a.finishedAt || 0) - (b.finishedAt || 0);
+        });
+}
+
+// بانر الجوائز (يظهر للطلاب)
+function dcPrizesBannerHtml(dc) {
+    if (!dcHasPrizes(dc)) return '';
+    const pr = dcGetPrizes(dc);
+    const medals = ['🥇', '🥈', '🥉'];
+    const cells = pr.map((p, i) => `
+        <div style="background: var(--bg-primary); padding: 8px 4px; border-radius: 10px; border: 1px solid var(--border-card);">
+            <div style="font-size: 1.1rem;">${medals[i]}</div>
+            <div style="font-size: 0.74rem; font-weight: 800; color: var(--accent-gold);">${dcEsc(dcPrizeText(p))}</div>
+        </div>`).join('');
+    return `
+    <div style="margin: 10px 0;">
+        <div style="font-size: 0.76rem; font-weight: 800; color: var(--accent-emerald); margin-bottom: 6px;">🎁 جوائز أول 3 مراكز (تُوزع بعد انتهاء الوقت)</div>
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; text-align: center;">${cells}</div>
+    </div>`;
+}
+
+// قائمة العشرة الأوائل (لحظية)
+function dcTop10Html(dc) {
+    const totalQs = dc.questions.length;
+    const top10 = dcRankedPlayers(dc).slice(0, 10);
+    if (top10.length === 0) {
+        return '<p style="text-align:center; color:var(--text-sub); font-size:0.82rem;">لا أحد أنهى التحدي بعد. كن أول المتصدرين! 🚀</p>';
+    }
+    let html = '';
+    top10.forEach((p, idx) => {
+        const rankNum = idx + 1;
+        const medal = rankNum === 1 ? '🥇' : (rankNum === 2 ? '🥈' : (rankNum === 3 ? '🥉' : `#${rankNum}`));
+        const isMe = currentUser && p.phone === currentUser.phone;
+        const secText = ((p.totalTimeMs || 0) / 1000).toFixed(1) + 'ث';
+        html += `
+        <div class="lb-item ${isMe ? 'is-me' : ''}" style="padding: 10px 12px; margin-bottom: 6px;">
+            <div class="lb-rank" style="font-size: 1rem; width: 32px;">${medal}</div>
+            <img src="${dcSafeAvatar(p.avatar)}" style="width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 1.5px solid var(--accent-gold);">
+            <div class="lb-details">
+                <div class="lb-name" style="font-size: 0.88rem;">${dcEsc(p.name)} ${isMe ? '(أنت)' : ''}</div>
+                <div class="lb-badge" style="font-size: 0.7rem;">⏱️ الزمن: ${secText}</div>
+            </div>
+            <div class="lb-points" style="font-size: 1rem; color: var(--accent-emerald);">${parseInt(p.score) || 0}/${totalQs}</div>
+        </div>`;
+    });
+    return html;
+}
+
+function dcTop10CardHtml(dc, liveLabel) {
+    return `
+    <div class="auth-card" style="padding: 16px; margin-bottom: 14px; border-color: var(--accent-gold);">
+        <h3 style="color: var(--accent-gold); text-align: center; margin: 0 0 4px; font-size: 1.05rem;">🏆 العشرة الأوائل (Top 10)</h3>
+        <p style="text-align: center; font-size: 0.74rem; color: var(--text-sub); margin: 0 0 12px;">${liveLabel}</p>
+        <div class="leaderboard-list">${dcTop10Html(dc)}</div>
+    </div>`;
+}
+
+function dcEnsureLoop() {
+    if (dcLoopInterval) return;
+    dcLoopInterval = setInterval(dcTick, 500);
+}
+function dcStopLoop() {
+    if (dcLoopInterval) { clearInterval(dcLoopInterval); dcLoopInterval = null; }
+}
+
+// رسم الشاشة الرئيسية للتحدي
 function renderDailyChallengeScreen() {
     const box = document.getElementById('dc-live-container');
     if (!box) return;
-
     const state = getDCComputedState(dcCurrentData);
+    dcLastPhase = state.phase;
 
     if (state.phase === 'idle') {
-        clearInterval(dcLiveLoopInterval);
+        dcStopLoop();
+        dcPlaying = false;
         box.innerHTML = `
         <div class="auth-card" style="text-align: center; padding: 32px 16px;">
             <div style="font-size: 3.2rem; margin-bottom: 10px;">⚡</div>
-            <h3 style="color: var(--accent-gold); margin: 0 0 8px;">لا يوجد تحدٍ مباشر نشط الآن</h3>
+            <h3 style="color: var(--accent-gold); margin: 0 0 8px;">لا يوجد تحدٍ نشط الآن</h3>
             <p style="color: var(--text-sub); font-size: 0.85rem; line-height: 1.6;">
-                ترقب الإعلان عن تحدي اليوم القادم على المنهج، أو ادخل تبويب <b>"📚 التحديات السابقة"</b> للتدريب على التحديات المنتهية!
+                ترقب الإعلان عن تحدي اليوم القادم، أو ادخل تبويب <b>"📚 التحديات السابقة"</b> للتدريب على التحديات المنتهية.
             </p>
         </div>`;
         return;
     }
 
-    // 1. مرحلة الانتظار قبل الموعد (Lobby)
+    dcEnsureLoop();
+
+    // أثناء اللعب لا نعيد رسم السؤال عند أي تحديث للقائمة
+    if (dcPlaying && state.phase === 'open') return;
+    if (dcPlaying && state.phase !== 'open') { dcFinishPlay(); return; }
+
+    const phone = currentUser && currentUser.phone;
+    const totalQs = dcCurrentData.questions.length;
+    const me = phone && dcCurrentData.participants ? dcCurrentData.participants[phone] : null;
+
     if (state.phase === 'waiting') {
-        dcRenderedQIdx = -1;
-        registerUserInDailyLobby();
-
-        const participants = (dcCurrentData && dcCurrentData.participants) ? Object.values(dcCurrentData.participants) : [];
-        const startFormatted = new Date(state.startMs).toLocaleString('ar-EG', {
-            weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
-        });
-
-        let avatarsHtml = '';
-        participants.slice(0, 12).forEach(p => {
-            avatarsHtml += `
-            <div style="display: flex; flex-direction: column; align-items: center; gap: 3px; width: 58px;">
-                <img src="${dcSafeAvatar(p.avatar)}" style="width: 38px; height: 38px; border-radius: 50%; object-fit: cover; border: 1.5px solid var(--accent-emerald);">
-                <span style="font-size: 0.66rem; color: var(--text-main); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 56px;">${dcEsc((p.name || 'طالب').split(' ')[0])}</span>
-            </div>`;
-        });
-
+        const startFormatted = new Date(state.startMs).toLocaleString('ar-EG', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
         box.innerHTML = `
         <div class="cl-vs-card" style="border-color: var(--accent-emerald);">
-            <span class="pill-badge badge-timer-active" style="margin-bottom: 8px;">⚡ تحدي جماعي مباشر</span>
-            <h3 style="color: var(--accent-gold); margin: 4px 0 6px; font-size: 1.15rem;">${dcCurrentData.title}</h3>
-            <p style="color: #cbd5e1; font-size: 0.84rem; font-weight: 700; margin-bottom: 12px;">📚 الجزء المقرر: ${dcCurrentData.topic || 'مراجعة عامة'}</p>
-
-            <div style="background: rgba(0,0,0,0.35); border: 1px dashed var(--accent-gold); border-radius: 14px; padding: 12px; margin-bottom: 14px;">
-                <div style="font-size: 0.75rem; color: var(--text-sub); margin-bottom: 4px;">ينطلق التحدي تلقائياً بعد:</div>
-                <div id="dc-lobby-countdown" style="font-size: 1.9rem; font-weight: 900; color: #ef4444; font-family: monospace;">--:--:--</div>
-                <div style="font-size: 0.72rem; color: var(--accent-gold); margin-top: 4px;">📅 ${startFormatted} • ${dcCurrentData.questions.length} أسئلة (${state.qDurationSec}ث لكل سؤال)</div>
+            <span class="pill-badge badge-timer-active" style="margin-bottom: 8px;">⚡ تحدي مفتوح بمدة زمنية</span>
+            <h3 style="color: var(--accent-gold); margin: 4px 0 6px; font-size: 1.15rem;">${dcEsc(dcCurrentData.title)}</h3>
+            <p style="color: #cbd5e1; font-size: 0.84rem; font-weight: 700; margin-bottom: 12px;">📚 الجزء المقرر: ${dcEsc(dcCurrentData.topic || 'مراجعة عامة')}</p>
+            <div style="background: rgba(0,0,0,0.35); border: 1px dashed var(--accent-gold); border-radius: 14px; padding: 12px; margin-bottom: 8px;">
+                <div style="font-size: 0.75rem; color: var(--text-sub); margin-bottom: 4px;">يفتح التحدي بعد:</div>
+                <div id="dc-start-countdown" style="font-size: 1.9rem; font-weight: 900; color: #ef4444; font-family: monospace;">--:--:--</div>
+                <div style="font-size: 0.72rem; color: var(--accent-gold); margin-top: 4px;">📅 ${startFormatted} • ${totalQs} أسئلة</div>
             </div>
-
-            <div style="text-align: right; background: rgba(255,255,255,0.03); border-radius: 12px; padding: 10px;">
-                <div style="font-size: 0.78rem; font-weight: 800; color: var(--accent-emerald); margin-bottom: 8px;">
-                    👥 المتواجدون في ساحة الانتظار (${participants.length} طالب):
-                </div>
-                <div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;">
-                    ${avatarsHtml || '<span style="font-size:0.75rem; color:var(--text-sub);">أنت أول الحاضرين!</span>'}
-                </div>
-            </div>
+            ${dcPrizesBannerHtml(dcCurrentData)}
         </div>`;
-
-        startDailyChallengeLoop();
         return;
     }
 
-    // 2. مرحلة اللعب المباشر المتزامن (Live Playing)
-    if (state.phase === 'playing') {
-        registerUserInDailyLobby();
-        const qIdx = state.currentQIdx;
-        const qObj = dcCurrentData.questions[qIdx];
-        const totalQs = dcCurrentData.questions.length;
-
-        if (dcRenderedQIdx !== qIdx) {
-            dcRenderedQIdx = qIdx;
-            dcCurrentQOpenedAt = Date.now();
-
-            const savedAnsIdx = dcLocalUserAnswers[qIdx];
-            const alreadyAnswered = (savedAnsIdx !== undefined);
-
-            let optsHtml = '';
-            (qObj.options || []).forEach((optText, idx) => {
-                let extraStyle = 'text-align: right;';
-                if (alreadyAnswered) {
-                    if (idx === savedAnsIdx) {
-                        extraStyle += ' border-color: var(--accent-gold); background: rgba(212, 175, 55, 0.22);';
-                    } else {
-                        extraStyle += ' opacity: 0.5;';
-                    }
-                }
-                optsHtml += `
-                <button class="quiz-option-btn" style="${extraStyle}" ${alreadyAnswered ? 'disabled' : ''} onclick="submitDailyChallengeAnswer(${qIdx}, ${idx}, this)">
-                    ${optText}
-                </button>`;
-            });
-
-            box.innerHTML = `
-            <div style="display: flex; justify-content: space-between; align-items: center; background: var(--bg-secondary); border: 1.5px solid var(--accent-gold); border-radius: 14px; padding: 10px 14px; margin-bottom: 12px;">
-                <div>
-                    <div style="font-size: 0.72rem; color: var(--text-sub); font-weight: 700;">${dcCurrentData.title}</div>
-                    <div style="font-size: 0.9rem; font-weight: 900; color: var(--accent-emerald);">السؤال ${qIdx + 1} من ${totalQs}</div>
-                </div>
-                <div id="dc-live-timer" style="font-size: 1.35rem; font-weight: 900; color: #ef4444; background: rgba(239,68,68,0.12); padding: 4px 12px; border-radius: 10px; border: 1px solid rgba(239,68,68,0.4);">
-                    ${state.qRemainingSec}s
-                </div>
-            </div>
-
-            <div class="auth-card" style="padding: 16px;">
-                <h4 style="font-size: 0.98rem; line-height: 1.65; margin: 0 0 14px; color: var(--text-main);">${qObj.q}</h4>
-                <div id="dc-live-options" style="display: flex; flex-direction: column; gap: 9px;">
-                    ${optsHtml}
-                </div>
-                <div id="dc-live-msg" style="text-align: center; font-size: 0.8rem; font-weight: 800; color: var(--accent-gold); margin-top: 12px;">
-                    ${alreadyAnswered ? '🔒 تم تسجيل إجابتك! انتظر انتقال الجميع للسؤال التالي...' : '⚡ أجب بسرعة! السرعة تحسم الترتيب عند تساوي الدرجات'}
-                </div>
-            </div>`;
-        } else {
-            const timerEl = document.getElementById('dc-live-timer');
-            if (timerEl) timerEl.innerText = `${state.qRemainingSec}s`;
+    if (state.phase === 'open') {
+        if (me && !dcIsFinished(me, totalQs)) {
+            // الطالب بدأ ولم يُنهِ (أغلق الصفحة أثناء اللعب): تُحتسب إجاباته ولا يعيد اللعب
+            if (!dcFinishTried[dcStorageKey('dc_fin')]) { dcFinishPlay(); return; }
         }
-
-        startDailyChallengeLoop();
-        return;
-    }
-
-    // 3. مرحلة النهاية وعرض العشرة الأوائل + ترتيب الطالب الخاص + مراجعة الأخطاء
-    if (state.phase === 'ended') {
-        clearInterval(dcLiveLoopInterval);
-        dcRenderedQIdx = -1;
-        renderDailyChallengeResults(box);
-    }
-}
-
-// حلقة التحديث كل ثانية للعداد التنازلي والانتقال المتزامن بين الأسئلة
-function startDailyChallengeLoop() {
-    if (dcLiveLoopInterval) return;
-    dcLiveLoopInterval = setInterval(() => {
-        if (!dcCurrentData) {
-            clearInterval(dcLiveLoopInterval);
-            dcLiveLoopInterval = null;
+        if (me) {
+            box.innerHTML = dcResultsHtml(state, me);
             return;
         }
-        const state = getDCComputedState(dcCurrentData);
-        if (state.phase === 'waiting') {
-            const now = (typeof getRealTimeMs === 'function') ? getRealTimeMs() : Date.now();
-            const diff = Math.max(0, state.startMs - now);
-            const h = Math.floor(diff / 3600000);
-            const m = Math.floor((diff % 3600000) / 60000);
-            const s = Math.floor((diff % 60000) / 1000);
-            const cdEl = document.getElementById('dc-lobby-countdown');
-            if (cdEl) {
-                cdEl.innerText = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-            }
-            if (diff <= 0) renderDailyChallengeScreen();
-        } else if (state.phase === 'playing') {
-            const timerEl = document.getElementById('dc-live-timer');
-            if (timerEl) timerEl.innerText = `${state.qRemainingSec}s`;
-            if (dcRenderedQIdx !== state.currentQIdx) {
-                renderDailyChallengeScreen();
-            }
-        } else if (state.phase === 'ended') {
-            clearInterval(dcLiveLoopInterval);
-            dcLiveLoopInterval = null;
-            renderDailyChallengeScreen();
-        }
-    }, 500);
+        const qSec = state.qDurationSec;
+        box.innerHTML = `
+        <div class="cl-vs-card" style="border-color: var(--accent-emerald);">
+            <span class="pill-badge badge-timer-active" style="margin-bottom: 8px;">⚡ التحدي مفتوح الآن</span>
+            <h3 style="color: var(--accent-gold); margin: 4px 0 6px; font-size: 1.15rem;">${dcEsc(dcCurrentData.title)}</h3>
+            <p style="color: #cbd5e1; font-size: 0.84rem; font-weight: 700; margin-bottom: 12px;">📚 الجزء المقرر: ${dcEsc(dcCurrentData.topic || 'مراجعة عامة')}</p>
+            <div style="background: rgba(0,0,0,0.35); border: 1px dashed var(--accent-gold); border-radius: 14px; padding: 12px; margin-bottom: 8px;">
+                <div style="font-size: 0.75rem; color: var(--text-sub); margin-bottom: 4px;">⏳ الوقت المتبقي على انتهاء التحدي:</div>
+                <div id="dc-end-countdown" style="font-size: 1.9rem; font-weight: 900; color: #ef4444; font-family: monospace;">--:--:--</div>
+                <div style="font-size: 0.72rem; color: var(--accent-gold); margin-top: 4px;">${totalQs} أسئلة • ${qSec} ثانية لكل سؤال • محاولة واحدة فقط</div>
+            </div>
+            ${dcPrizesBannerHtml(dcCurrentData)}
+            <button class="btn-submit" onclick="startDCPlay()" style="margin-top: 6px;">🚀 ابدأ التحدي الآن (مرة واحدة فقط)</button>
+        </div>
+        <div style="height: 12px;"></div>
+        ${dcTop10CardHtml(dcCurrentData, 'ترتيب لحظي: الأعلى درجة ثم الأسرع')}`;
+        return;
+    }
+
+    // ended
+    box.innerHTML = dcResultsHtml(state, me);
+    dcMaybeAutoReward();
 }
 
-// تسجيل حضور الطالب في التحدي
-function registerUserInDailyLobby() {
-    if (!currentUser || !currentUser.phone || !dcCurrentData) return;
-    const pRef = db.ref(`daily_challenge/participants/${currentUser.phone}`);
-    pRef.once('value').then(snap => {
-        if (!snap.exists()) {
-            pRef.set({
-                phone: currentUser.phone,
-                name: currentUser.name || 'طالب',
-                avatar: currentUser.avatar || 'https://img.icons8.com/fluency/96/user-male.png',
-                score: 0,
-                totalTimeMs: 0,
-                answeredCount: 0,
-                joinedAt: Date.now()
-            });
-        }
-    });
-}
-
-// إرسال إجابة الطالب في التحدي المباشر
-function submitDailyChallengeAnswer(qIdx, selectedIdx, btnEl) {
-    if (!currentUser || !currentUser.phone || !dcCurrentData) return;
-    if (dcAnsweredQMap[qIdx]) return;
-    dcAnsweredQMap[qIdx] = true;
-    dcLocalUserAnswers[qIdx] = selectedIdx;
-
+// بدء اللعب (مرة واحدة)
+function startDCPlay() {
+    if (!currentUser || !currentUser.phone || !dcCurrentData || dcPlaying) return;
+    const state = getDCComputedState(dcCurrentData);
+    if (state.phase !== 'open') { showTopToast('التحدي غير متاح الآن', 'error'); return; }
     if (typeof playClickSound === 'function') playClickSound();
 
+    const pRef = db.ref(`daily_challenge/participants/${currentUser.phone}`);
+    pRef.transaction(p => {
+        if (p) return; // لعب من قبل: إلغاء
+        return {
+            phone: currentUser.phone,
+            name: currentUser.name || 'طالب',
+            avatar: currentUser.avatar || 'https://img.icons8.com/fluency/96/user-male.png',
+            score: 0,
+            totalTimeMs: 0,
+            answeredCount: 0,
+            finished: false,
+            joinedAt: dcNow()
+        };
+    }).then(res => {
+        if (!res || !res.committed) {
+            showTopToast('لقد لعبت هذا التحدي من قبل', 'error');
+            return;
+        }
+        dcPlaying = true;
+        dcPlayIdx = 0;
+        dcPlayAnswers = {};
+        dcPlayTimes = {};
+        try {
+            localStorage.setItem(dcStorageKey('dc_answers'), '{}');
+            localStorage.setItem(dcStorageKey('dc_times'), '{}');
+        } catch (e) {}
+        dcRenderPlayQuestion();
+        dcEnsureLoop();
+    }).catch(() => showTopToast('تعذر بدء التحدي، حاول مرة أخرى', 'error'));
+}
+
+function dcRenderPlayQuestion() {
+    const box = document.getElementById('dc-live-container');
+    if (!box || !dcCurrentData) return;
+    const qIdx = dcPlayIdx;
+    const totalQs = dcCurrentData.questions.length;
     const qObj = dcCurrentData.questions[qIdx];
-    const isCorrect = (selectedIdx === qObj.ans);
-    const timeTakenMs = Math.min((parseInt(dcCurrentData.questionDurationSec) || 15) * 1000, Math.max(200, Date.now() - dcCurrentQOpenedAt));
+    const qSec = parseInt(dcCurrentData.questionDurationSec) || 15;
+    dcQOpenedAt = Date.now();
+    dcQDeadline = dcQOpenedAt + qSec * 1000;
+    dcQLocked = false;
 
-    // حفظ الإجابات محلياً لمراجعة الأخطاء بعد النهاية
-    const storageKey = `dc_answers_${dcCurrentData.id || dcCurrentData.startTimeIso}_${currentUser.phone}`;
-    localStorage.setItem(storageKey, JSON.stringify(dcLocalUserAnswers));
+    let optsHtml = '';
+    (qObj.options || []).forEach((optText, idx) => {
+        optsHtml += `
+        <button class="quiz-option-btn" style="text-align: right;" onclick="dcPlayAnswer(${qIdx}, ${idx})">
+            ${optText}
+        </button>`;
+    });
 
-    const allBtns = document.querySelectorAll('#dc-live-options .quiz-option-btn');
-    allBtns.forEach((b, i) => {
+    box.innerHTML = `
+    <div style="display: flex; justify-content: space-between; align-items: center; background: var(--bg-secondary); border: 1.5px solid var(--accent-gold); border-radius: 14px; padding: 10px 14px; margin-bottom: 12px;">
+        <div>
+            <div style="font-size: 0.72rem; color: var(--text-sub); font-weight: 700;">${dcEsc(dcCurrentData.title)}</div>
+            <div style="font-size: 0.9rem; font-weight: 900; color: var(--accent-emerald);">السؤال ${qIdx + 1} من ${totalQs}</div>
+            <div style="font-size: 0.68rem; color: var(--text-sub);">⏳ ينتهي التحدي بعد <span id="dc-end-countdown" style="font-family: monospace; color: #ef4444;">--:--:--</span></div>
+        </div>
+        <div id="dc-live-timer" style="font-size: 1.35rem; font-weight: 900; color: #ef4444; background: rgba(239,68,68,0.12); padding: 4px 12px; border-radius: 10px; border: 1px solid rgba(239,68,68,0.3);">
+            ${qSec}s
+        </div>
+    </div>
+    <div class="auth-card" style="padding: 16px;">
+        <h4 style="font-size: 0.98rem; line-height: 1.65; margin: 0 0 14px; color: var(--text-main);">${qObj.q}</h4>
+        <div id="dc-live-options" style="display: flex; flex-direction: column; gap: 9px;">${optsHtml}</div>
+        <div id="dc-live-msg" style="text-align: center; font-size: 0.8rem; font-weight: 800; color: var(--accent-gold); margin-top: 12px;">⚡ أجب بسرعة! السرعة تحسم التعادل</div>
+    </div>`;
+}
+
+// تسجيل إجابة (selectedIdx = null عند انتهاء وقت السؤال)
+function dcPlayAnswer(qIdx, selectedIdx) {
+    if (!dcPlaying || dcQLocked || qIdx !== dcPlayIdx) return;
+    dcQLocked = true;
+    if (selectedIdx !== null && typeof playClickSound === 'function') playClickSound();
+
+    const qSec = parseInt(dcCurrentData.questionDurationSec) || 15;
+    const timeTakenMs = (selectedIdx === null) ? qSec * 1000 : Math.min(qSec * 1000, Math.max(200, Date.now() - dcQOpenedAt));
+    if (selectedIdx !== null) dcPlayAnswers[qIdx] = selectedIdx;
+    dcPlayTimes[qIdx] = timeTakenMs;
+    try {
+        localStorage.setItem(dcStorageKey('dc_answers'), JSON.stringify(dcPlayAnswers));
+        localStorage.setItem(dcStorageKey('dc_times'), JSON.stringify(dcPlayTimes));
+    } catch (e) {}
+
+    document.querySelectorAll('#dc-live-options .quiz-option-btn').forEach((b, i) => {
         b.disabled = true;
         if (i === selectedIdx) {
             b.style.borderColor = 'var(--accent-gold)';
@@ -296,139 +375,253 @@ function submitDailyChallengeAnswer(qIdx, selectedIdx, btnEl) {
         }
     });
 
-    const msgEl = document.getElementById('dc-live-msg');
-    if (msgEl) msgEl.innerText = '✅ تم تثبيت إجابتك! انتظر السؤال التالي...';
-
-    // تحديث النتيجة والزمن في Firebase
-    const pRef = db.ref(`daily_challenge/participants/${currentUser.phone}`);
-    pRef.transaction(p => {
-        if (!p) {
-            p = {
-                phone: currentUser.phone,
-                name: currentUser.name || 'طالب',
-                avatar: currentUser.avatar || 'https://img.icons8.com/fluency/96/user-male.png',
-                score: 0,
-                totalTimeMs: 0,
-                answeredCount: 0
-            };
+    setTimeout(() => {
+        if (!dcPlaying) return;
+        if (dcPlayIdx + 1 >= dcCurrentData.questions.length) {
+            dcFinishPlay();
+        } else {
+            dcPlayIdx++;
+            dcRenderPlayQuestion();
         }
-        if (isCorrect) p.score = (p.score || 0) + 1;
-        p.totalTimeMs = (p.totalTimeMs || 0) + timeTakenMs;
-        p.answeredCount = (p.answeredCount || 0) + 1;
-        return p;
-    });
+    }, 350);
 }
 
-// عرض شاشة النتائج النهائية (العشرة الأوائل + ترتيب الطالب + أخطاؤه)
-function renderDailyChallengeResults(box) {
-    const participantsObj = (dcCurrentData && dcCurrentData.participants) ? dcCurrentData.participants : {};
-    const allPlayers = Object.values(participantsObj).sort((a, b) => {
-        if ((b.score || 0) !== (a.score || 0)) return (b.score || 0) - (a.score || 0);
-        return (a.totalTimeMs || 9999999) - (b.totalTimeMs || 9999999);
+// إنهاء اللعب وتسجيل النتيجة (مرة واحدة) ثم قفل المحاولة
+function dcFinishPlay() {
+    if (!currentUser || !currentUser.phone || !dcCurrentData) return;
+    const dc = dcCurrentData;
+    const total = dc.questions.length;
+    const qSec = parseInt(dc.questionDurationSec) || 15;
+
+    let answers = dcPlayAnswers, times = dcPlayTimes;
+    if (!dcPlaying) {
+        try {
+            answers = JSON.parse(localStorage.getItem(dcStorageKey('dc_answers')) || '{}');
+            times = JSON.parse(localStorage.getItem(dcStorageKey('dc_times')) || '{}');
+        } catch (e) { answers = {}; times = {}; }
+    }
+    dcPlaying = false;
+    dcQLocked = true;
+    dcFinishTried[dcStorageKey('dc_fin')] = true;
+
+    let score = 0, totalTimeMs = 0, answered = 0;
+    dc.questions.forEach((q, i) => {
+        if (answers[i] !== undefined) {
+            answered++;
+            if (answers[i] === q.ans) score++;
+        }
+        totalTimeMs += Math.min(qSec * 1000, parseInt(times[i]) || qSec * 1000);
     });
 
-    const totalQs = dcCurrentData.questions.length;
-    const top10 = allPlayers.slice(0, 10);
+    const pRef = db.ref(`daily_challenge/participants/${currentUser.phone}`);
+    pRef.update({
+        score: score,
+        totalTimeMs: totalTimeMs,
+        answeredCount: answered,
+        finished: true,
+        finishedAt: dcNow()
+    }).then(() => {
+        if (typeof playSuccessSound === 'function') playSuccessSound();
+    }).catch(() => {
+        showTopToast('تعذر تسجيل النتيجة (قد يكون الوقت انتهى)', 'error');
+    });
+    renderDailyChallengeScreen();
+}
 
-    // 1. بناء قائمة العشرة الأوائل (تظهر للجميع)
-    let top10Html = '';
-    if (top10.length === 0) {
-        top10Html = '<p style="text-align:center; color:var(--text-sub); font-size:0.82rem;">لم يشارك أحد في هذا التحدي.</p>';
-    } else {
-        top10.forEach((p, idx) => {
-            const rankNum = idx + 1;
-            const medal = rankNum === 1 ? '🥇' : (rankNum === 2 ? '🥈' : (rankNum === 3 ? '🥉' : `#${rankNum}`));
-            const isMe = currentUser && p.phone === currentUser.phone;
-            const secText = ((p.totalTimeMs || 0) / 1000).toFixed(1) + 'ث';
+// حلقة التحديث (عدادات + الانتقال بين المراحل + قفل اللعب عند انتهاء الوقت)
+function dcTick() {
+    if (!dcCurrentData) { dcStopLoop(); return; }
+    const state = getDCComputedState(dcCurrentData);
 
-            top10Html += `
-            <div class="lb-item ${isMe ? 'is-me' : ''}" style="padding: 10px 12px; margin-bottom: 6px;">
-                <div class="lb-rank" style="font-size: 1rem; width: 32px;">${medal}</div>
-                <img src="${dcSafeAvatar(p.avatar)}" style="width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 1.5px solid var(--accent-gold);">
-                <div class="lb-details">
-                    <div class="lb-name" style="font-size: 0.88rem;">${dcEsc(p.name)} ${isMe ? '(أنت)' : ''}</div>
-                    <div class="lb-badge" style="font-size: 0.7rem;">⏱️ الزمن: ${secText}</div>
-                </div>
-                <div class="lb-points" style="font-size: 1rem; color: var(--accent-emerald);">${p.score || 0}/${totalQs}</div>
-            </div>`;
-        });
+    if (dcPlaying) {
+        if (state.phase !== 'open') { dcFinishPlay(); return; }
+        const endEl = document.getElementById('dc-end-countdown');
+        if (endEl) endEl.innerText = dcFmtClock(state.endMs - state.now);
+        const left = Math.max(0, Math.ceil((dcQDeadline - Date.now()) / 1000));
+        const timerEl = document.getElementById('dc-live-timer');
+        if (timerEl) timerEl.innerText = `${left}s`;
+        if (left <= 0 && !dcQLocked) dcPlayAnswer(dcPlayIdx, null);
+        return;
     }
 
-    // 2. بطاقة النتيجة والترتيب الخاص بالطالب (تظهر له وحده فقط)
-    let myPersonalCardHtml = '';
+    if (state.phase !== dcLastPhase) { renderDailyChallengeScreen(); return; }
+    if (state.phase === 'waiting') {
+        const el = document.getElementById('dc-start-countdown');
+        if (el) el.innerText = dcFmtClock(state.startMs - state.now);
+    } else if (state.phase === 'open') {
+        const el = document.getElementById('dc-end-countdown');
+        if (el) el.innerText = dcFmtClock(state.endMs - state.now);
+    } else if (state.phase === 'ended') {
+        dcStopLoop();
+    }
+}
+
+// شاشة النتائج (الطالب أنهى اللعب أو انتهى الوقت): الأوائل + بطاقتي + مراجعة الأخطاء + الجوائز
+function dcResultsHtml(state, me) {
+    const dc = dcCurrentData;
+    const totalQs = dc.questions.length;
+    const ranked = dcRankedPlayers(dc);
+    const isEnded = state.phase === 'ended';
+    let headHtml = '';
+    let myCard = '';
     let mistakesHtml = '';
 
-    if (currentUser && currentUser.phone) {
-        const myIndex = allPlayers.findIndex(p => p.phone === currentUser.phone);
-        const storageKey = `dc_answers_${dcCurrentData.id || dcCurrentData.startTimeIso}_${currentUser.phone}`;
-        const savedMap = Object.keys(dcLocalUserAnswers).length > 0
-            ? dcLocalUserAnswers
-            : JSON.parse(localStorage.getItem(storageKey) || '{}');
-
-        if (myIndex !== -1) {
-            const meData = allPlayers[myIndex];
-            const myRank = myIndex + 1;
-            const myScore = meData.score || 0;
-            const myTimeSec = ((meData.totalTimeMs || 0) / 1000).toFixed(1);
-
-            myPersonalCardHtml = `
-            <div class="auth-card" style="border: 1.5px solid var(--accent-emerald); background: linear-gradient(135deg, rgba(16,185,129,0.12), var(--bg-secondary)); margin-bottom: 14px; text-align: center; padding: 16px;">
-                <div style="font-size: 0.78rem; color: var(--accent-emerald); font-weight: 900; margin-bottom: 4px;">🔒 بطاقة نتيجتك الخاصة (تظهر لك وحدك)</div>
-                <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px;">
-                    <div style="background: var(--bg-primary); padding: 10px 6px; border-radius: 12px; border: 1px solid var(--border-card);">
-                        <div style="font-size: 1.25rem; font-weight: 900; color: var(--accent-gold);">#${myRank}</div>
-                        <div style="font-size: 0.68rem; color: var(--text-sub);">ترتيبك من ${allPlayers.length}</div>
-                    </div>
-                    <div style="background: var(--bg-primary); padding: 10px 6px; border-radius: 12px; border: 1px solid var(--border-card);">
-                        <div style="font-size: 1.25rem; font-weight: 900; color: var(--accent-emerald);">${myScore}/${totalQs}</div>
-                        <div style="font-size: 0.68rem; color: var(--text-sub);">إجاباتك الصحيحة</div>
-                    </div>
-                    <div style="background: var(--bg-primary); padding: 10px 6px; border-radius: 12px; border: 1px solid var(--border-card);">
-                        <div style="font-size: 1.25rem; font-weight: 900; color: var(--text-main);">${myTimeSec}ث</div>
-                        <div style="font-size: 0.68rem; color: var(--text-sub);">إجمالي سرعتك</div>
-                    </div>
-                </div>
-            </div>`;
-
-            // استخراج الأسئلة التي أخطأ فيها أو لم يجب عليها
-            let wrongItems = '';
-            dcCurrentData.questions.forEach((q, idx) => {
-                const uAnsIdx = savedMap[idx];
-                if (uAnsIdx !== q.ans) {
-                    const userAnsText = (uAnsIdx !== undefined && q.options[uAnsIdx]) ? q.options[uAnsIdx] : 'لم يتم الإجابة (انتهى الوقت) ⏰';
-                    const correctAnsText = q.options[q.ans] || '';
-                    wrongItems += `
-                    <div class="mistake-card">
-                        <div class="mistake-q">${idx + 1}. ${q.q}</div>
-                        <div class="mistake-user-ans">إجابتك: ${userAnsText}</div>
-                        <div class="mistake-correct-ans">الإجابة الصحيحة: ${correctAnsText} ✅</div>
-                    </div>`;
-                }
-            });
-
-            mistakesHtml = `
-            <div class="auth-card" style="padding: 16px; margin-bottom: 14px;">
-                <h4 style="color: #ef4444; margin: 0 0 10px; font-size: 0.95rem;">📝 مراجعة أخطائك في التحدي</h4>
-                ${wrongItems || '<div style="text-align:center; color:var(--accent-emerald); font-weight:900; font-size:0.88rem;">🎉 علامة كاملة! لم تخطئ في أي سؤال!</div>'}
-            </div>`;
-        } else {
-            myPersonalCardHtml = `
-            <div class="auth-card" style="text-align: center; padding: 14px; margin-bottom: 14px; border-color: var(--accent-gold);">
-                <p style="margin: 0 0 10px; font-size: 0.84rem; color: var(--text-sub);">انتهى وقت التحدي المباشر! يمكنك حل الأسئلة للتدريب الآن دون التسجيل في لوحة الأوائل.</p>
-                <button onclick="startDCPracticeMode('current')" class="btn-submit" style="margin: 0; padding: 10px;">تدرب على أسئلة التحدي الآن 🧠</button>
-            </div>`;
-        }
+    if (!isEnded) {
+        headHtml = `
+        <div class="auth-card" style="text-align: center; padding: 12px; margin-bottom: 14px; border-color: var(--accent-gold);">
+            <div style="font-size: 0.78rem; color: var(--text-sub);">✅ سجّلنا محاولتك. التحدي ما زال مفتوحاً للآخرين، والجوائز تُوزع بعد انتهاء الوقت:</div>
+            <div id="dc-end-countdown" style="font-size: 1.6rem; font-weight: 900; color: #ef4444; font-family: monospace;">--:--:--</div>
+            ${dcPrizesBannerHtml(dc)}
+        </div>`;
+    } else {
+        headHtml = `
+        <div class="auth-card" style="text-align: center; padding: 12px; margin-bottom: 14px; border-color: var(--accent-gold);">
+            <div style="font-size: 0.85rem; font-weight: 800; color: var(--accent-gold);">🏁 انتهى وقت التحدي</div>
+            ${dcPrizesBannerHtml(dc)}
+        </div>`;
     }
 
-    box.innerHTML = `
-        ${myPersonalCardHtml}
-        <div class="auth-card" style="padding: 16px; margin-bottom: 14px; border-color: var(--accent-gold);">
-            <h3 style="color: var(--accent-gold); text-align: center; margin: 0 0 4px; font-size: 1.05rem;">🏆 العشرة الأوائل (Top 10)</h3>
-            <p style="text-align: center; font-size: 0.74rem; color: var(--text-sub); margin: 0 0 12px;">${dcCurrentData.title} • ${dcCurrentData.topic || ''}</p>
-            <div class="leaderboard-list">${top10Html}</div>
-        </div>
-        ${mistakesHtml}
-    `;
+    if (currentUser && currentUser.phone && me && dcIsFinished(me, totalQs)) {
+        const myIndex = ranked.findIndex(p => p.phone === currentUser.phone);
+        const myRank = myIndex + 1;
+        let savedMap = {};
+        try { savedMap = JSON.parse(localStorage.getItem(dcStorageKey('dc_answers')) || '{}'); } catch (e) {}
+
+        let prizeLine = '';
+        if (isEnded && myRank >= 1 && myRank <= 3 && dcHasPrizes(dc)) {
+            const prize = dcGetPrizes(dc)[myRank - 1];
+            if (me.rewarded === true) {
+                prizeLine = `<div style="margin-top: 10px; font-weight: 900; color: var(--accent-emerald);">🎁 تم إضافة جائزتك (المركز ${myRank}): ${dcEsc(dcPrizeText(prize))}</div>`;
+            } else if (dc.rewarded === true) {
+                prizeLine = `<div style="margin-top: 10px; font-weight: 800; color: var(--text-sub);">تم توزيع الجوائز.</div>`;
+            } else {
+                prizeLine = `<div style="margin-top: 10px; font-weight: 800; color: var(--accent-gold);">🎁 مبروك! جائزتك (المركز ${myRank}): ${dcEsc(dcPrizeText(prize))} — جاري التوزيع قريباً</div>`;
+            }
+        }
+
+        myCard = `
+        <div class="auth-card" style="border: 1.5px solid var(--accent-emerald); background: linear-gradient(135deg, rgba(16,185,129,0.12), var(--bg-secondary)); margin-bottom: 14px; text-align: center; padding: 14px;">
+            <div style="font-size: 0.78rem; color: var(--accent-emerald); font-weight: 900; margin-bottom: 4px;">🔒 بطاقة نتيجتك الخاصة (تظهر لك وحدك)</div>
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px;">
+                <div style="background: var(--bg-primary); padding: 10px 6px; border-radius: 12px; border: 1px solid var(--border-card);">
+                    <div style="font-size: 1.25rem; font-weight: 900; color: var(--accent-gold);">#${myRank}</div>
+                    <div style="font-size: 0.68rem; color: var(--text-sub);">ترتيبك الحالي من ${ranked.length}</div>
+                </div>
+                <div style="background: var(--bg-primary); padding: 10px 6px; border-radius: 12px; border: 1px solid var(--border-card);">
+                    <div style="font-size: 1.25rem; font-weight: 900; color: var(--accent-emerald);">${parseInt(me.score) || 0}/${totalQs}</div>
+                    <div style="font-size: 0.68rem; color: var(--text-sub);">إجاباتك الصحيحة</div>
+                </div>
+                <div style="background: var(--bg-primary); padding: 10px 6px; border-radius: 12px; border: 1px solid var(--border-card);">
+                    <div style="font-size: 1.25rem; font-weight: 900; color: var(--text-main);">${((me.totalTimeMs || 0) / 1000).toFixed(1)}ث</div>
+                    <div style="font-size: 0.68rem; color: var(--text-sub);">إجمالي سرعتك</div>
+                </div>
+            </div>
+            ${prizeLine}
+        </div>`;
+
+        // مراجعة الأخطاء بعد الحل مباشرة (كما كانت)
+        let wrongItems = '';
+        dc.questions.forEach((q, idx) => {
+            const uAnsIdx = savedMap[idx];
+            if (uAnsIdx !== q.ans) {
+                const userAnsText = (uAnsIdx !== undefined && q.options[uAnsIdx]) ? q.options[uAnsIdx] : 'لم يتم الإجابة (انتهى الوقت) ⏰';
+                const correctAnsText = q.options[q.ans] || '';
+                wrongItems += `
+                <div class="mistake-card">
+                    <div class="mistake-q">${idx + 1}. ${q.q}</div>
+                    <div class="mistake-user-ans">إجابتك: ${userAnsText}</div>
+                    <div class="mistake-correct-ans">الإجابة الصحيحة: ${correctAnsText} ✅</div>
+                </div>`;
+            }
+        });
+        mistakesHtml = `
+        <div class="auth-card" style="padding: 16px; margin-bottom: 14px;">
+            <h4 style="color: #ef4444; margin: 0 0 10px; font-size: 0.95rem;">📝 مراجعة أخطائك في التحدي</h4>
+            ${wrongItems || '<div style="text-align:center; color:var(--accent-emerald); font-weight:900; font-size:0.88rem;">🎉 علامة كاملة! لم تخطئ في أي سؤال!</div>'}
+        </div>`;
+    } else if (isEnded && currentUser && currentUser.phone) {
+        myCard = `
+        <div class="auth-card" style="text-align: center; padding: 14px; margin-bottom: 14px; border-color: var(--accent-gold);">
+            <p style="margin: 0 0 10px; font-size: 0.84rem; color: var(--text-sub);">انتهى وقت التحدي! يمكنك حل الأسئلة للتدريب الآن دون التسجيل في الأوائل.</p>
+            <button onclick="startDCPracticeMode('current')" class="btn-submit" style="margin: 0; padding: 10px;">تدرب على أسئلة التحدي الآن 🧠</button>
+        </div>`;
+    }
+
+    let adminHtml = '';
+    if (isEnded && dcIsAdmin() && dcHasPrizes(dc)) {
+        adminHtml = dc.rewarded === true
+            ? `<div class="auth-card" style="padding: 10px; margin-bottom: 14px; text-align: center; font-size: 0.78rem; color: var(--accent-emerald); font-weight: 800;">✅ (أدمن) تم توزيع الجوائز على أول 3 مراكز.</div>`
+            : `<div class="auth-card" style="padding: 10px; margin-bottom: 14px; text-align: center;"><button class="admin-action-btn" style="width:100%; padding:9px;" onclick="adminDistributeDCRewards()">🎁 (أدمن) وزّع الجوائز الآن</button></div>`;
+    }
+
+    return `${headHtml}${myCard}${dcTop10CardHtml(dc, `${dcEsc(dc.title)} • ${dcEsc(dc.topic || '')}${isEnded ? '' : ' • ترتيب لحظي'}`)}${mistakesHtml}${adminHtml}`;
+}
+
+// ================= توزيع الجوائز (من جهاز الأدمن فقط) =================
+// الطلاب لا يملكون صلاحية الكتابة على حسابات غيرهم، لذلك يوزّع الأدمن الجوائز.
+function dcMaybeAutoReward() {
+    if (!dcIsAdmin() || !dcCurrentData || dcCurrentData.rewarded === true) return;
+    if (!dcHasPrizes(dcCurrentData)) return;
+    if (getDCComputedState(dcCurrentData).phase !== 'ended') return;
+    dcRewardCore(false);
+}
+
+function adminDistributeDCRewards() {
+    if (typeof playClickSound === 'function') playClickSound();
+    dcRewardCore(true);
+}
+
+// يوزع الجوائز مرة واحدة فقط. يرجع Promise<true|false>
+function dcRewardCore(manual) {
+    if (!dcIsAdmin()) { if (manual) showTopToast('التوزيع من حساب الأدمن فقط', 'error'); return Promise.resolve(false); }
+    if (dcRewardBusy) return Promise.resolve(false);
+    dcRewardBusy = true;
+    const dcRef = db.ref('daily_challenge');
+    return dcRef.once('value').then(snap => {
+        const dc = snap.val();
+        if (!dc || !Array.isArray(dc.questions)) return false;
+        if (getDCComputedState(dc).phase !== 'ended') {
+            if (manual) showTopToast('لا يمكن توزيع الجوائز قبل انتهاء وقت التحدي', 'error');
+            return false;
+        }
+        if (dc.rewarded === true) {
+            if (manual) showTopToast('تم توزيع الجوائز من قبل', 'info');
+            return false;
+        }
+        const prizes = dcGetPrizes(dc);
+        const winners = dcRankedPlayers(dc).slice(0, 3);
+        return Promise.all(winners.map(w => db.ref('users/' + w.phone).once('value'))).then(userSnaps => {
+            const updates = {};
+            const now = dcNow();
+            winners.forEach((w, i) => {
+                const prize = prizes[i];
+                const u = userSnaps[i].val();
+                if (!u || w.rewarded === true || (prize.coins <= 0 && prize.xp <= 0)) return;
+                const base = 'users/' + w.phone;
+                if (prize.coins > 0) updates[base + '/coins'] = (parseInt(u.coins) || 0) + prize.coins;
+                if (prize.xp > 0) {
+                    const newXp = (parseInt(u.xp != null ? u.xp : u.points) || 0) + prize.xp;
+                    updates[base + '/xp'] = newXp;
+                    updates[base + '/points'] = newXp;
+                }
+                const pBase = 'daily_challenge/participants/' + w.phone;
+                updates[pBase + '/rewarded'] = true;
+                updates[pBase + '/rewardRank'] = i + 1;
+                updates[pBase + '/rewardCoins'] = prize.coins;
+                updates[pBase + '/rewardXp'] = prize.xp;
+            });
+            updates['daily_challenge/rewarded'] = true;
+            updates['daily_challenge/rewardedAt'] = now;
+            return db.ref().update(updates).then(() => {
+                if (manual || winners.length) showTopToast(`🎁 تم توزيع جوائز التحدي على ${winners.length} فائز`, 'success');
+                return true;
+            });
+        });
+    }).catch(err => {
+        console.error('DC reward error', err);
+        if (manual) showTopToast('تعذر توزيع الجوائز، حاول مرة أخرى', 'error');
+        return false;
+    }).then(r => { dcRewardBusy = false; return r; });
 }
 
 // ================= أرشيف التحديات السابقة (التدريب الحر) =================
@@ -585,18 +778,36 @@ function openAdminDailyChallengeManager() {
     openModal('modal-admin-dc');
 }
 
+function adminSetDCHours(h) {
+    const el = document.getElementById('adm-dc-hours');
+    if (el) el.value = h;
+}
+
 function adminPublishDailyChallenge() {
     if (typeof playClickSound === 'function') playClickSound();
 
     const title = document.getElementById('adm-dc-title').value.trim();
     const topic = document.getElementById('adm-dc-topic').value.trim();
-    const startTimeIso = document.getElementById('adm-dc-start').value;
-    const durationSec = parseInt(document.getElementById('adm-dc-duration').value) || 15;
+    const startInput = document.getElementById('adm-dc-start').value;
+    const qSec = parseInt(document.getElementById('adm-dc-duration').value) || 15;
+    const hours = parseFloat(document.getElementById('adm-dc-hours').value);
     const rawQuestions = document.getElementById('adm-dc-questions-raw').value.trim();
 
-    if (!title || !startTimeIso || !rawQuestions) {
-        showTopToast('يرجى إدخال عنوان التحدي، موعد البداية، والأسئلة!', 'error');
+    if (!title || !rawQuestions) {
+        showTopToast('يرجى إدخال عنوان التحدي والأسئلة!', 'error');
         return;
+    }
+    if (!isFinite(hours) || hours < 0.1 || hours > 720) {
+        showTopToast('اكتب مدة التحدي بالساعات (من 0.1 إلى 720)', 'error');
+        return;
+    }
+
+    const prizes = {};
+    for (let i = 1; i <= 3; i++) {
+        prizes['p' + i] = {
+            coins: dcNum(document.getElementById(`adm-dc-p${i}-coins`).value),
+            xp: dcNum(document.getElementById(`adm-dc-p${i}-xp`).value)
+        };
     }
 
     // تحليل الأسئلة من النص (كل سطر: السؤال # الإجابة الصح # خطأ1 # خطأ2 # خطأ3 أو السؤال # صح # خطأ)
@@ -625,42 +836,83 @@ function adminPublishDailyChallenge() {
         return;
     }
 
+    const nowMs = dcNow();
+    let startMs = startInput ? Date.parse(startInput) : nowMs;
+    if (isNaN(startMs)) startMs = nowMs;
+    const endAtMs = startMs + Math.round(hours * 3600000);
     const newId = 'dc_' + Date.now();
     const payload = {
         id: newId,
         title: title,
         topic: topic || 'مراجعة عامة',
-        startTimeIso: startTimeIso,
-        questionDurationSec: durationSec,
+        startTimeIso: new Date(startMs).toISOString(),
+        questionDurationSec: qSec,
+        durationHours: hours,
+        endAtMs: endAtMs,
+        prizes: prizes,
+        rewarded: false,
         status: 'scheduled',
         questions: parsedQuestions,
-        createdAt: Date.now()
+        createdAt: nowMs
     };
 
-    // أرشفة التحدي السابق تلقائياً قبل نشر التحدي الجديد حتى تظل أسئلته متاحة للتدريب
     db.ref('daily_challenge').once('value').then(oldSnap => {
-        const archivePromise = (oldSnap.exists() && oldSnap.val().title && Array.isArray(oldSnap.val().questions))
-            ? db.ref(`daily_challenges_archive/${oldSnap.val().id || ('dc_old_' + Date.now())}`).set(oldSnap.val())
-            : Promise.resolve();
-
-        return archivePromise.then(() => db.ref('daily_challenge').set(payload));
-    }).then(() => {
+        const old = oldSnap.exists() ? oldSnap.val() : null;
+        const hasOld = !!(old && old.title && Array.isArray(old.questions));
+        if (hasOld && getDCComputedState(old).phase !== 'ended' && !confirm('يوجد تحدٍ ما زال مفتوحاً. نشر تحدٍ جديد سيلغيه ويؤرشفه. متأكد؟')) {
+            return null;
+        }
+        // توزيع جوائز التحدي السابق أولاً إن كان منتهياً ولم تُوزع (ثم الأرشفة بنتيجة محدثة)
+        const prep = (hasOld && old.rewarded !== true && dcHasPrizes(old) && getDCComputedState(old).phase === 'ended')
+            ? dcRewardCore(false).then(() => db.ref('daily_challenge').once('value'))
+            : Promise.resolve(oldSnap);
+        return prep.then(snap => {
+            const prev = snap.exists() ? snap.val() : null;
+            const archivePromise = (prev && prev.title && Array.isArray(prev.questions))
+                ? db.ref(`daily_challenges_archive/${prev.id || ('dc_old_' + Date.now())}`).set(prev)
+                : Promise.resolve();
+            return archivePromise.then(() => db.ref('daily_challenge').set(payload)).then(() => true);
+        });
+    }).then(done => {
+        if (!done) return;
         if (typeof playSuccessSound === 'function') playSuccessSound();
-        showTopToast(`تم نشر التحدي (${parsedQuestions.length} سؤال) وأرشفة التحدي السابق بنجاح! ⚡`, 'success');
+        showTopToast(`تم نشر التحدي (${parsedQuestions.length} سؤال • ${hours} ساعة) وأرشفة السابق ⚡`, 'success');
         closeModal('modal-admin-dc');
-    });
+    }).catch(() => showTopToast('تعذر نشر التحدي', 'error'));
 }
 
+// إنهاء التحدي: يوزع الجوائز (إن وُجدت ولم تُوزع) ثم ينقله للأرشيف
 function adminArchiveCurrentDailyChallenge() {
-    if (!confirm('هل تريد إنهاء التحدي الحالي ونقله لقائمة التحديات السابقة؟')) return;
     db.ref('daily_challenge').once('value').then(snap => {
-        if (!snap.exists()) return;
+        if (!snap.exists()) return null;
         const data = snap.val();
-        data.status = 'ended';
-        const archId = data.id || ('dc_' + Date.now());
-        return db.ref(`daily_challenges_archive/${archId}`).set(data)
-            .then(() => db.ref('daily_challenge').remove());
-    }).then(() => {
-        showTopToast('تم إنهاء التحدي ونقله للأرشيف بنجاح ✅', 'info');
-    });
+        const phase = getDCComputedState(data).phase;
+        const needRewards = dcHasPrizes(data) && data.rewarded !== true;
+        let msg = 'هل تريد إنهاء التحدي الحالي ونقله لقائمة التحديات السابقة؟';
+        if (phase !== 'ended') msg = 'التحدي ما زال مفتوحاً! سيُنهى الآن' + (needRewards ? ' وتُوزع الجوائز على أول 3 حسب الترتيب الحالي' : '') + ' ثم يُنقل للأرشيف. متأكد؟';
+        else if (needRewards) msg = 'ستُوزع الجوائز على أول 3 ثم يُنقل التحدي للأرشيف. متابعة؟';
+        if (!confirm(msg)) return null;
+
+        const endNow = (phase !== 'ended')
+            ? db.ref('daily_challenge/status').set('ended')
+            : Promise.resolve();
+        return endNow
+            .then(() => needRewards ? dcRewardCore(true) : true)
+            .then(() => db.ref('daily_challenge').once('value'))
+            .then(s2 => {
+                const fresh = s2.val();
+                if (!fresh) return null;
+                if (dcHasPrizes(fresh) && fresh.rewarded !== true) {
+                    showTopToast('لم تُوزع الجوائز، لم يتم الأرشفة. حاول مرة أخرى', 'error');
+                    return null;
+                }
+                fresh.status = 'ended';
+                const archId = fresh.id || ('dc_' + Date.now());
+                return db.ref(`daily_challenges_archive/${archId}`).set(fresh)
+                    .then(() => db.ref('daily_challenge').remove())
+                    .then(() => true);
+            });
+    }).then(done => {
+        if (done) showTopToast('تم إنهاء التحدي ونقله للأرشيف بنجاح ✅', 'info');
+    }).catch(() => showTopToast('تعذر إتمام العملية', 'error'));
 }
