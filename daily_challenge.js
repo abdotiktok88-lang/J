@@ -10,6 +10,15 @@ let dcAnsweredQMap = {};
 let dcLocalUserAnswers = {};
 let dcCurrentQOpenedAt = 0;
 
+// تنظيف بيانات المشاركين قبل عرضها (حماية XSS)
+function dcEsc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function dcSafeAvatar(u) {
+    const s = String(u || '');
+    return /^(https:\/\/|data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+\/=]+$)/.test(s) ? dcEsc(s) : 'https://img.icons8.com/fluency/96/user-male.png';
+}
+
 // فتح شاشة التحدي اليومي
 function openDailyChallengeView() {
     if (typeof playClickSound === 'function') playClickSound();
@@ -107,8 +116,8 @@ function renderDailyChallengeScreen() {
         participants.slice(0, 12).forEach(p => {
             avatarsHtml += `
             <div style="display: flex; flex-direction: column; align-items: center; gap: 3px; width: 58px;">
-                <img src="${p.avatar || 'https://img.icons8.com/fluency/96/user-male.png'}" style="width: 38px; height: 38px; border-radius: 50%; object-fit: cover; border: 1.5px solid var(--accent-emerald);">
-                <span style="font-size: 0.66rem; color: var(--text-main); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 56px;">${(p.name || 'طالب').split(' ')[0]}</span>
+                <img src="${dcSafeAvatar(p.avatar)}" style="width: 38px; height: 38px; border-radius: 50%; object-fit: cover; border: 1.5px solid var(--accent-emerald);">
+                <span style="font-size: 0.66rem; color: var(--text-main); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 56px;">${dcEsc((p.name || 'طالب').split(' ')[0])}</span>
             </div>`;
         });
 
@@ -335,9 +344,9 @@ function renderDailyChallengeResults(box) {
             top10Html += `
             <div class="lb-item ${isMe ? 'is-me' : ''}" style="padding: 10px 12px; margin-bottom: 6px;">
                 <div class="lb-rank" style="font-size: 1rem; width: 32px;">${medal}</div>
-                <img src="${p.avatar || 'https://img.icons8.com/fluency/96/user-male.png'}" style="width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 1.5px solid var(--accent-gold);">
+                <img src="${dcSafeAvatar(p.avatar)}" style="width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 1.5px solid var(--accent-gold);">
                 <div class="lb-details">
-                    <div class="lb-name" style="font-size: 0.88rem;">${p.name} ${isMe ? '(أنت)' : ''}</div>
+                    <div class="lb-name" style="font-size: 0.88rem;">${dcEsc(p.name)} ${isMe ? '(أنت)' : ''}</div>
                     <div class="lb-badge" style="font-size: 0.7rem;">⏱️ الزمن: ${secText}</div>
                 </div>
                 <div class="lb-points" style="font-size: 1rem; color: var(--accent-emerald);">${p.score || 0}/${totalQs}</div>
