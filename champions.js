@@ -252,6 +252,84 @@ function findUserCurrentCLMatch(phone) {
 }
 
 // ================= 2. رسم شجرة البطولة اللحظية (Knockout Bracket) =================
+let clBracketSel = null;
+
+function clEsc(v) {
+    return String(v === undefined || v === null ? '' : v)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function clSafeAvatar(u) {
+    const s = String(u || '');
+    return /^(https:\/\/|data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+\/=]+$)/.test(s)
+        ? clEsc(s) : 'https://img.icons8.com/fluency/96/user-male.png';
+}
+
+function clBracketRounds() {
+    const cap = (clTournamentData && clTournamentData.capacity) || 16;
+    return CL_ROUNDS_META[cap] || CL_ROUNDS_META[16];
+}
+
+function clRoundMatchKeys(rKey) {
+    const rMatches = (clTournamentData && clTournamentData.matches && clTournamentData.matches[rKey]) || {};
+    return Object.keys(rMatches).sort((a, b) => parseInt(a.replace('m', '')) - parseInt(b.replace('m', '')));
+}
+
+function clMyPhone() {
+    return (typeof currentUser !== 'undefined' && currentUser && currentUser.phone) ? String(currentUser.phone) : null;
+}
+
+function clIsMyMatch(m) {
+    const ph = clMyPhone();
+    if (!ph || !m) return false;
+    return (m.p1 && String(m.p1.phone) === ph) || (m.p2 && String(m.p2.phone) === ph);
+}
+
+// آخر دور فيه مباراة للطالب الحالي
+function clMyRoundKey() {
+    let found = null;
+    clBracketRounds().forEach(rKey => {
+        const rMatches = clTournamentData.matches[rKey] || {};
+        if (Object.keys(rMatches).some(k => clIsMyMatch(rMatches[k]))) found = rKey;
+    });
+    return found;
+}
+
+// الدور الافتراضي: أول دور فيه مباراة لسه ما خلصتش، وإلا آخر دور فيه مباريات
+function clDefaultRoundKey() {
+    const rounds = clBracketRounds();
+    let lastWithMatches = rounds[0];
+    for (const rKey of rounds) {
+        const keys = clRoundMatchKeys(rKey);
+        if (keys.length === 0) continue;
+        lastWithMatches = rKey;
+        const rMatches = clTournamentData.matches[rKey];
+        if (keys.some(k => rMatches[k].status !== 'finished')) return rKey;
+    }
+    return lastWithMatches;
+}
+
+function clSelectBracketRound(rKey) {
+    if (typeof playClickSound === 'function') playClickSound();
+    clBracketSel = rKey;
+    renderCLBracketTree();
+}
+
+function clShowMyBracketMatch() {
+    if (typeof playClickSound === 'function') playClickSound();
+    if (!clTournamentData || !clTournamentData.matches) return;
+    const r = clMyRoundKey();
+    if (!r) {
+        if (typeof showTopToast === 'function') showTopToast('مش مسجل في مباريات البطولة دي', 'info');
+        return;
+    }
+    clBracketSel = r;
+    renderCLBracketTree();
+    const el = document.querySelector('#cl-bracket-container .cl-match-node.mine');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
 function renderCLBracketTree() {
     const container = document.getElementById('cl-bracket-container');
     if (!container) return;
@@ -261,25 +339,42 @@ function renderCLBracketTree() {
         return;
     }
 
-    const cap = clTournamentData.capacity || 16;
-    const rounds = CL_ROUNDS_META[cap] || CL_ROUNDS_META[16];
-    let html = '';
+    const rounds = clBracketRounds();
+    const validSel = clBracketSel && rounds.includes(clBracketSel);
+    const sel = validSel ? clBracketSel : clDefaultRoundKey();
+    const myRound = clMyRoundKey();
 
+    // شريط تابات الأدوار
+    let tabs = '<div class="cl-br-tabs">';
     rounds.forEach(rKey => {
-        const rMatches = clTournamentData.matches[rKey] || {};
-        const matchKeys = Object.keys(rMatches).sort((a, b) => parseInt(a.replace('m', '')) - parseInt(b.replace('m', '')));
-        if (matchKeys.length === 0) return;
+        const keys = clRoundMatchKeys(rKey);
+        const rMatches = (clTournamentData.matches[rKey]) || {};
+        const anyLive = keys.some(k => rMatches[k].status === 'playing' || rMatches[k].status === 'waiting');
+        const allDone = keys.length > 0 && keys.every(k => rMatches[k].status === 'finished');
+        const badge = anyLive ? ' <span class="cl-br-dot live"></span>' : (allDone ? ' ✓' : '');
+        const mineMark = (rKey === myRound) ? ' ⭐' : '';
+        tabs += `<button class="cl-br-tab ${rKey === sel ? 'active' : ''} ${keys.length === 0 ? 'empty' : ''}" data-round="${rKey}" onclick="clSelectBracketRound('${rKey}')">${CL_ROUND_TITLES[rKey]}${mineMark}${badge}</button>`;
+    });
+    tabs += '</div>';
 
-        html += `<div class="cl-round-col"><div class="cl-round-header">${CL_ROUND_TITLES[rKey]}</div>`;
-        matchKeys.forEach(mId => {
+    const mineBtn = `<button class="cl-br-mine-btn" onclick="clShowMyBracketMatch()">⭐ مبارياتي</button>`;
+
+    // كروت الدور المختار
+    const keys = clRoundMatchKeys(sel);
+    const rMatches = clTournamentData.matches[sel] || {};
+    let cards = '';
+    if (keys.length === 0) {
+        cards = '<div class="cl-br-empty">⏳ الدور ده لسه ما بدأش. هيظهر هنا أول ما يتحدد المتأهلين.</div>';
+    } else {
+        keys.forEach(mId => {
             const m = rMatches[mId];
             const isFinished = m.status === 'finished';
             const isLive = m.status === 'playing' || m.status === 'waiting';
 
             const p1Name = m.p1 ? m.p1.name : '---';
             const p2Name = m.p2 ? m.p2.name : '---';
-            const p1Img = (m.p1 && m.p1.avatar) ? m.p1.avatar : 'https://img.icons8.com/fluency/96/user-male.png';
-            const p2Img = (m.p2 && m.p2.avatar) ? m.p2.avatar : 'https://img.icons8.com/fluency/96/user-male.png';
+            const p1Img = (m.p1 && m.p1.avatar) ? m.p1.avatar : '';
+            const p2Img = (m.p2 && m.p2.avatar) ? m.p2.avatar : '';
 
             const p1Class = isFinished ? (m.winnerPhone === (m.p1 && m.p1.phone) ? 'winner' : 'eliminated') : '';
             const p2Class = isFinished ? (m.winnerPhone === (m.p2 && m.p2.phone) ? 'winner' : 'eliminated') : '';
@@ -288,29 +383,35 @@ function renderCLBracketTree() {
             if (isLive) statusTag = '🔴 مباشر الآن';
             else if (isFinished) statusTag = m.winReason === 'forfeit' ? 'انتهت (انسحاب)' : 'انتهت';
 
-            html += `
-            <div class="cl-match-node ${isLive ? 'live-now' : ''}">
+            const mine = clIsMyMatch(m);
+            cards += `
+            <div class="cl-match-node cl-br-card ${isLive ? 'live-now' : ''} ${mine ? 'mine' : ''}">
+                ${mine ? '<div class="cl-br-mine-tag">⭐ مباراتك</div>' : ''}
                 <div class="cl-node-team ${p1Class}">
                     <div class="cl-node-info">
-                        <img src="${p1Img}" class="cl-node-img">
-                        <span class="cl-node-name">${p1Name}</span>
+                        <img src="${clSafeAvatar(p1Img)}" class="cl-node-img">
+                        <span class="cl-node-name">${clEsc(p1Name)}</span>
                     </div>
-                    <span class="cl-node-score">${m.p1Score !== undefined ? m.p1Score : '-'}</span>
+                    <span class="cl-node-score">${m.p1Score !== undefined ? clEsc(m.p1Score) : '-'}</span>
                 </div>
                 <div class="cl-node-team ${p2Class}">
                     <div class="cl-node-info">
-                        <img src="${p2Img}" class="cl-node-img">
-                        <span class="cl-node-name">${p2Name}</span>
+                        <img src="${clSafeAvatar(p2Img)}" class="cl-node-img">
+                        <span class="cl-node-name">${clEsc(p2Name)}</span>
                     </div>
-                    <span class="cl-node-score">${m.p2Score !== undefined ? m.p2Score : '-'}</span>
+                    <span class="cl-node-score">${m.p2Score !== undefined ? clEsc(m.p2Score) : '-'}</span>
                 </div>
-                <div class="cl-node-meta">${statusTag}</div>
+                <div class="cl-node-meta">${clEsc(statusTag)}</div>
             </div>`;
         });
-        html += `</div>`;
-    });
+    }
 
-    container.innerHTML = html;
+    container.innerHTML = tabs + mineBtn + '<div class="cl-br-list">' + cards + '</div>';
+
+    const activeTab = container.querySelector('.cl-br-tab.active');
+    if (activeTab && activeTab.scrollIntoView) {
+        try { activeTab.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) {}
+    }
 }
 
 // ================= 3. غرفة الانتظار (10 دقائق) والمباراة المباشرة =================
