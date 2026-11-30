@@ -173,6 +173,10 @@ function dcPrizesBannerHtml(dc) {
 
 // قائمة العشرة الأوائل (لحظية)
 function dcTop10Html(dc) {
+    // إخفاء مؤقت للأوائل حتى 8:52 م بتوقيت القاهرة (18:52 UTC) ثم تظهر تلقائياً
+    if (Date.now() < Date.UTC(2026, 10, 30, 18, 52, 0)) {
+        return '<p style="text-align:center; color:var(--text-sub); font-size:0.9rem; padding:14px 0;">🙈 قائمة الأوائل مخفية مؤقتاً وتظهر الساعة 8:52 م</p>';
+    }
     const totalQs = dc.questions.length;
     const top10 = dcRankedPlayers(dc).slice(0, 10);
     if (top10.length === 0) {
