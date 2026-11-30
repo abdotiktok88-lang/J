@@ -189,7 +189,7 @@ function dcTop10Html(dc) {
             <div class="lb-rank" style="font-size: 1rem; width: 32px;">${medal}</div>
             <img src="${dcSafeAvatar(p.avatar)}" style="width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 1.5px solid var(--accent-gold);">
             <div class="lb-details">
-                <div class="lb-name" style="font-size: 0.88rem;">${dcEsc(p.name)} ${isMe ? '(أنت)' : ''}</div>
+                <div class="lb-name" style="font-size: 0.88rem;">${dcEsc(p.name || "طالب")} ${isMe ? '(أنت)' : ''}</div>
                 <div class="lb-badge" style="font-size: 0.7rem;">⏱️ الزمن: ${secText}</div>
             </div>
             <div class="lb-points" style="font-size: 1rem; color: var(--accent-emerald);">${parseInt(p.score) || 0}/${totalQs}</div>
