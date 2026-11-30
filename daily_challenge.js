@@ -305,6 +305,7 @@ function startDCPlay() {
     if (typeof playClickSound === 'function') playClickSound();
 
     const pRef = db.ref(`daily_challenge/participants/${currentUser.phone}`);
+    dcPlaying = true; // يمنع إعادة الرسم من إنهاء المحاولة تلقائياً قبل رد السيرفر
     pRef.transaction(p => {
         if (p) return; // لعب من قبل: إلغاء
         return {
@@ -319,6 +320,7 @@ function startDCPlay() {
         };
     }).then(res => {
         if (!res || !res.committed) {
+            dcPlaying = false;
             showTopToast('لقد لعبت هذا التحدي من قبل', 'error');
             return;
         }
@@ -332,7 +334,7 @@ function startDCPlay() {
         } catch (e) {}
         dcRenderPlayQuestion();
         dcEnsureLoop();
-    }).catch(() => showTopToast('تعذر بدء التحدي، حاول مرة أخرى', 'error'));
+    }).catch(() => { dcPlaying = false; showTopToast('تعذر بدء التحدي، حاول مرة أخرى', 'error'); dcRefreshOnce(); });
 }
 
 function dcRenderPlayQuestion() {
