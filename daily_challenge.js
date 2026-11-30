@@ -310,6 +310,9 @@ function startDCPlay() {
 
     const pRef = db.ref(`daily_challenge/participants/${currentUser.phone}`);
     dcPlaying = true; // يمنع إعادة الرسم من إنهاء المحاولة تلقائياً قبل رد السيرفر
+    // قفل مؤقت: لا يجوز للمؤقّت (dcTick) أن يعتبر السؤال منتهياً قبل رد السيرفر وعرض السؤال الأول
+    dcQLocked = true;
+    dcQDeadline = Date.now() + 3600000;
     pRef.transaction(p => {
         if (p) return; // لعب من قبل: إلغاء
         return {
