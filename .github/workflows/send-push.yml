@@ -1,0 +1,40 @@
+name: Send push notifications
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      test_phone:
+        description: 'Send a test push to this one phone key only (leave empty for normal run)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: send-push
+  cancel-in-progress: false
+
+jobs:
+  push:
+    # Scheduled runs only start after the repo variable PUSH_ENABLED is set to "true".
+    if: github.repository == 'abdotiktok88-lang/J' && (github.event_name == 'workflow_dispatch' || vars.PUSH_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/713983239462/locations/global/workloadIdentityPools/github-pool/providers/github-oidc
+          service_account: push-sender@foodscienceapp.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/firebase.database,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/firebase.messaging
+      - name: Send pending notifications
+        env:
+          GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          TEST_PHONE: ${{ github.event.inputs.test_phone }}
+        run: bash .github/scripts/send_push.sh

@@ -44,3 +44,19 @@ messaging.onBackgroundMessage((payload) => {
 
     return self.registration.showNotification(title, options);
 });
+
+// فتح التطبيق (أو الرابط المرفق) عند الضغط على الإشعار
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data = event.notification.data || {};
+  let target = self.registration.scope;
+  if (data.url && /^https?:\/\//i.test(data.url)) target = data.url;
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if (c.url.startsWith(self.registration.scope) && 'focus' in c && target === self.registration.scope) return c.focus();
+      }
+      return clients.openWindow(target);
+    })
+  );
+});
