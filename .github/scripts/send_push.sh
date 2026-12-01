@@ -8,6 +8,8 @@ PROJECT="foodscienceapp"
 WINDOW_HOURS=3
 TOKEN="${GCP_ACCESS_TOKEN:?missing access token}"
 TEST_PHONE="${TEST_PHONE:-}"
+TEST_TITLE="${TEST_TITLE:-}"
+TEST_BODY="${TEST_BODY:-}"
 echo "::add-mask::$TOKEN"
 AUTH=(-H "Authorization: Bearer $TOKEN")
 
@@ -43,7 +45,7 @@ if [ -n "$TEST_PHONE" ]; then
   tok=$(curl -sS "${AUTH[@]}" "$DB/fcm_tokens/$(enc "$TEST_PHONE").json" | jq -r 'if type=="string" then . else empty end')
   [ -n "$tok" ] || { echo "No token saved for the test phone"; exit 1; }
   echo "::add-mask::$tok"
-  r=$(send_one "$tok" "إشعار تجريبي 🔔" "لو وصلك ده يبقى الإشعارات شغالة والتطبيق مقفول." "" "test-$(date +%s)")
+  r=$(send_one "$tok" "${TEST_TITLE:-إشعار تجريبي 🔔}" "${TEST_BODY:-لو وصلك ده يبقى الإشعارات شغالة والتطبيق مقفول.}" "" "test-$(date +%s)")
   echo "Test result: $r"
   [ "$r" = ok ] || exit 1
   exit 0

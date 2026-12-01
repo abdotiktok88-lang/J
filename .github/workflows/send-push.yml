@@ -9,6 +9,14 @@ on:
         description: 'Send a test push to this one phone key only (leave empty for normal run)'
         required: false
         default: ''
+      test_title:
+        description: 'Optional title for the test push'
+        required: false
+        default: ''
+      test_body:
+        description: 'Optional body for the test push'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -37,4 +45,6 @@ jobs:
         env:
           GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           TEST_PHONE: ${{ github.event.inputs.test_phone }}
+          TEST_TITLE: ${{ github.event.inputs.test_title }}
+          TEST_BODY: ${{ github.event.inputs.test_body }}
         run: bash .github/scripts/send_push.sh
