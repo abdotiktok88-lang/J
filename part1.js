@@ -8194,19 +8194,8 @@ function showImportantInAppPopup(title, body) {
     }
 }
 
-async function setupAndroidPWAPushNotifications() {
-    if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
-    if (typeof firebase === 'undefined' || !firebase.messaging) return;
-
+async function registerFcmTokenForUser() {
     try {
-        const permission = await Notification.requestPermission();
-        if (permission !== 'granted') {
-            if (typeof showTopToast === 'function') {
-                showTopToast('لم يتم منح إذن الإشعارات من الجهاز.', 'info');
-            }
-            return;
-        }
-
         const swReg = await navigator.serviceWorker.ready;
         const messaging = firebase.messaging();
 
@@ -8231,5 +8220,121 @@ async function setupAndroidPWAPushNotifications() {
         }
     } catch (err) {
         console.log('FCM Setup Error:', err);
+    }
+}
+
+// زر تفعيل الإشعارات: المتصفح بيطلب الإذن بس من ضغطة مستخدم
+function showEnablePushBanner() {
+    if (document.getElementById('enable-push-banner')) return;
+    const hideUntil = parseInt(localStorage.getItem('push_prompt_hide_until') || '0', 10);
+    if (Date.now() < hideUntil) return;
+
+    const bar = document.createElement('div');
+    bar.id = 'enable-push-banner';
+    bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:99999;background:#198754;color:#fff;border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,.3);direction:rtl;font-family:inherit;';
+
+    const txt = document.createElement('div');
+    txt.style.cssText = 'flex:1;font-size:14px;font-weight:700;';
+    txt.innerText = '🔔 فعّل الإشعارات عشان توصلك التنبيهات حتى والتطبيق مقفول';
+
+    const btn = document.createElement('button');
+    btn.innerText = 'تفعيل';
+    btn.style.cssText = 'background:#fff;color:#198754;border:0;border-radius:10px;padding:8px 14px;font-weight:800;cursor:pointer;';
+    btn.onclick = async () => {
+        try {
+            const permission = await Notification.requestPermission();
+            bar.remove();
+            if (permission === 'granted') {
+                await registerFcmTokenForUser();
+                if (typeof showTopToast === 'function') showTopToast('تم تفعيل الإشعارات ✅', 'success');
+            } else if (typeof showTopToast === 'function') {
+                showTopToast('لم يتم منح إذن الإشعارات من الجهاز.', 'info');
+            }
+        } catch (e) { console.log('Push permission error:', e); }
+    };
+
+    const close = document.createElement('button');
+    close.innerText = '✕';
+    close.setAttribute('aria-label', 'إغلاق');
+    close.style.cssText = 'background:transparent;color:#fff;border:0;font-size:18px;cursor:pointer;';
+    close.onclick = () => {
+        localStorage.setItem('push_prompt_hide_until', String(Date.now() + 3 * 24 * 3600 * 1000));
+        bar.remove();
+    };
+
+    bar.appendChild(txt);
+    bar.appendChild(btn);
+    bar.appendChild(close);
+    document.body.appendChild(bar);
+}
+
+async function setupAndroidPWAPushNotifications() {
+    if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
+    if (typeof firebase === 'undefined' || !firebase.messaging) return;
+
+    if (Notification.permission === 'granted') {
+        // الإذن موجود: نجدد التوكن بهدوء
+        await registerFcmTokenForUser();
+    } else if (Notification.permission === 'default') {
+        // مفيش إذن لسه: نعرض زر بدل ما نفتح طلب الإذن تلقائي
+        showEnablePushBanner();
+    }
+}
+
+// زر تفعيل الإشعارات: المتصفح بيطلب الإذن بس من ضغطة مستخدم
+function showEnablePushBanner() {
+    if (document.getElementById('enable-push-banner')) return;
+    const hideUntil = parseInt(localStorage.getItem('push_prompt_hide_until') || '0', 10);
+    if (Date.now() < hideUntil) return;
+
+    const bar = document.createElement('div');
+    bar.id = 'enable-push-banner';
+    bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:99999;background:#198754;color:#fff;border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,.3);direction:rtl;font-family:inherit;';
+
+    const txt = document.createElement('div');
+    txt.style.cssText = 'flex:1;font-size:14px;font-weight:700;';
+    txt.innerText = '🔔 فعّل الإشعارات عشان توصلك التنبيهات حتى والتطبيق مقفول';
+
+    const btn = document.createElement('button');
+    btn.innerText = 'تفعيل';
+    btn.style.cssText = 'background:#fff;color:#198754;border:0;border-radius:10px;padding:8px 14px;font-weight:800;cursor:pointer;';
+    btn.onclick = async () => {
+        try {
+            const permission = await Notification.requestPermission();
+            bar.remove();
+            if (permission === 'granted') {
+                await registerFcmTokenForUser();
+                if (typeof showTopToast === 'function') showTopToast('تم تفعيل الإشعارات ✅', 'success');
+            } else if (typeof showTopToast === 'function') {
+                showTopToast('لم يتم منح إذن الإشعارات من الجهاز.', 'info');
+            }
+        } catch (e) { console.log('Push permission error:', e); }
+    };
+
+    const close = document.createElement('button');
+    close.innerText = '✕';
+    close.setAttribute('aria-label', 'إغلاق');
+    close.style.cssText = 'background:transparent;color:#fff;border:0;font-size:18px;cursor:pointer;';
+    close.onclick = () => {
+        localStorage.setItem('push_prompt_hide_until', String(Date.now() + 3 * 24 * 3600 * 1000));
+        bar.remove();
+    };
+
+    bar.appendChild(txt);
+    bar.appendChild(btn);
+    bar.appendChild(close);
+    document.body.appendChild(bar);
+}
+
+async function setupAndroidPWAPushNotifications() {
+    if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
+    if (typeof firebase === 'undefined' || !firebase.messaging) return;
+
+    if (Notification.permission === 'granted') {
+        // الإذن موجود: نجدد التوكن بهدوء
+        await registerFcmTokenForUser();
+    } else if (Notification.permission === 'default') {
+        // مفيش إذن لسه: نعرض زر بدل ما نفتح طلب الإذن تلقائي
+        showEnablePushBanner();
     }
 }
