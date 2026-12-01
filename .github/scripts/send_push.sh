@@ -27,7 +27,7 @@ send_one() {
     echo dead
   else
     echo "fail"
-    echo "FCM error status $code: $(jq -r '.error.status // "unknown"' /tmp/fcm_resp.json 2>/dev/null)" >&2
+    echo "FCM error status $code: $(jq -r '(.error.status // "unknown") + " | " + (.error.message // "")' /tmp/fcm_resp.json 2>/dev/null)" >&2
   fi
 }
 
