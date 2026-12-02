@@ -3297,3 +3297,21 @@
 .cl-wc-side.left .cl-wc-col:first-child .cl-wc-in, .cl-wc-side.right .cl-wc-col:last-child .cl-wc-in { display: none; }
 .cl-wc-slot.center .cl-wc-in.l { left: 0; }
 .cl-wc-slot.center .cl-wc-in.r { right: 0; }
+
+
+/* الكارت الموحد: شريط تبويبات السكاشن */
+.unified-tabs-bar { position: sticky; top: 0; z-index: 20; background: var(--bg-primary, transparent); padding: 6px 0; }
+.unified-tabs { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.unified-tabs::-webkit-scrollbar { display: none; }
+.unified-tab-btn {
+    flex: 0 0 auto; background: var(--card-gradient); border: 1px solid var(--border-card); color: var(--text-sub);
+    border-radius: 12px; padding: 9px 16px; font-size: 0.85rem; font-weight: 800; font-family: inherit; cursor: pointer;
+    transition: transform 0.2s, border-color 0.2s, color 0.2s;
+}
+.unified-tab-btn.active { color: var(--accent-gold); border-color: var(--accent-gold); box-shadow: 0 0 0 1px var(--accent-gold) inset; }
+.unified-tab-btn:active { transform: scale(0.95); }
+.unified-back-btn {
+    display: block; width: 100%; margin: 18px 0 8px; padding: 12px; border-radius: 14px; font-family: inherit;
+    background: var(--card-gradient); border: 1px solid var(--accent-gold); color: var(--accent-gold);
+    font-size: 0.95rem; font-weight: 800; cursor: pointer;
+}
