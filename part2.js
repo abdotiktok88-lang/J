@@ -855,6 +855,85 @@ function handleCardShareAction(itemId, mode, btn) {
     }
 }
 
+// ================= الكارت الموحد: أول 8 سكاشن - شرح تفاعلي =================
+const UNIFIED_SECTIONS_TITLE = 'أول 8 سكاشن - شرح تفاعلي';
+const UNIFIED_SECTIONS_ORDINALS = ['الأول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع','العاشر'];
+window.unifiedSectionItems = [];
+
+// بيرجع كروت الشرح المدمج لو إحنا في سكاشن سكر العملي، وإلا null
+function getUnifiedSectionsGroup(items) {
+    if (currentActiveSubject !== 'تكنولوجيا السكر' || currentActiveType !== 'practical' || currentActiveCategory !== 'lectures') return null;
+    const group = items.filter(i => i.formatType === 'content');
+    if (group.length < 2) return null;
+    const rank = (it) => {
+        const idx = UNIFIED_SECTIONS_ORDINALS.findIndex(o => (it.title || '').indexOf('السكشن ' + o) !== -1);
+        return idx === -1 ? 999 : idx;
+    };
+    return group.map((it, i) => ({ it, i })).sort((a, b) => (rank(a.it) - rank(b.it)) || (a.i - b.i)).map(x => x.it);
+}
+
+function buildUnifiedSectionsCardHtml(group) {
+    return `<div class="dynamic-content-card" style="overflow: visible;" onclick="openUnifiedSections()">
+                <div class="dynamic-emoji-box">🍬</div>
+                <div class="dynamic-content-info">
+                    <h4>${UNIFIED_SECTIONS_TITLE}</h4>
+                    <div class="dynamic-content-download" style="color:var(--accent-gold);">📖 اضغط لفتح الشرح التفاعلي (${group.length} سكاشن)</div>
+                </div>
+            </div>`;
+}
+
+function openUnifiedSections() {
+    if (typeof playClickSound === 'function') playClickSound();
+    const items = Object.values(window.tempLessonContentStore || {});
+    const group = getUnifiedSectionsGroup(items.length ? items : []);
+    if (!group) return showTopToast('المحتوى غير متوفر', 'error');
+    window.unifiedSectionItems = group;
+    const lastId = localStorage.getItem('unified_sections_last');
+    let startIdx = group.findIndex(g => g.id === lastId);
+    if (startIdx < 0) startIdx = 0;
+
+    const tabs = document.getElementById('unified-tabs');
+    tabs.innerHTML = group.map((g, i) =>
+        `<button type="button" class="unified-tab-btn" data-idx="${i}" onclick="switchUnifiedSection(${i})">سكشن ${i + 1}</button>`
+    ).join('');
+    navigateTo('view-unified-sections', currentActiveSubject, UNIFIED_SECTIONS_TITLE);
+    switchUnifiedSection(startIdx, true);
+}
+
+function switchUnifiedSection(idx, silent) {
+    const item = window.unifiedSectionItems[idx];
+    if (!item) return;
+    if (!silent && typeof playClickSound === 'function') playClickSound();
+    localStorage.setItem('unified_sections_last', item.id);
+
+    document.querySelectorAll('#unified-tabs .unified-tab-btn').forEach(b => {
+        const on = parseInt(b.getAttribute('data-idx')) === idx;
+        b.classList.toggle('active', on);
+        if (on) setTimeout(() => b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: silent ? 'auto' : 'smooth' }), silent ? 300 : 0);
+    });
+    document.getElementById('unified-section-title').innerText = item.title || ('سكشن ' + (idx + 1));
+
+    const body = document.getElementById('unified-section-body');
+    body.innerHTML = item.content || 'عذراً، محتوى الشرح غير متوفر.';
+    body.querySelectorAll('.interactive-q-box').forEach(box => {
+        const btns = Array.from(box.querySelectorAll('.quiz-option-btn'));
+        if (btns.length > 0) {
+            const parent = btns[0].parentNode;
+            for (let i = btns.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [btns[i], btns[j]] = [btns[j], btns[i]];
+            }
+            parent.innerHTML = '';
+            btns.forEach(btn => parent.appendChild(btn));
+        }
+    });
+    const scripts = body.getElementsByTagName('script');
+    for (let i = 0; i < scripts.length; i++) {
+        try { eval(scripts[i].innerText); } catch (e) {}
+    }
+    window.scrollTo({ top: 0, behavior: 'auto' });
+}
+
 function renderDynamicContentDOM(items, container) {
     window.tempLessonContentStore = {}; 
     
@@ -918,8 +997,15 @@ function renderDynamicContentDOM(items, container) {
         </div>`;
     } else {
         let html = '';
+        // ===== الكارت الموحد: أول 8 سكاشن - شرح تفاعلي (سكر عملي فقط) =====
+        const unifiedGroup = getUnifiedSectionsGroup(items);
+        let unifiedInserted = false;
         items.forEach(item => {
             window.tempLessonContentStore[item.id] = item; 
+            if (unifiedGroup && unifiedGroup.some(g => g.id === item.id)) {
+                if (!unifiedInserted) { html += buildUnifiedSectionsCardHtml(unifiedGroup); unifiedInserted = true; }
+                return;
+            }
             let actionBtnUI = ''; 
             let clickAction = '';
             const customEmoji = item.emoji || '📄';
