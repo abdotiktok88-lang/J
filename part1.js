@@ -1176,6 +1176,42 @@ function openChallengesHub() {
         navigateTo('view-challenges-hub', 'التحديات والترفيه', 'اختبر معلوماتك ونافس زملائك');
     }
 
+    // ===== حفظ واسترجاع آخر شاشة (لو النظام قفل التطبيق في الخلفية) =====
+    const RESTORABLE_VIEWS = ['view-home','view-stats','view-leaderboard','view-profile','view-challenges-hub','view-academic-hub','view-term-subjects','view-settings','view-notifications','view-inbox','view-events-hub','view-hall-of-fame','view-quotes-archive','view-faq','view-about','view-wallet-history','view-champions-league','view-daily-challenge'];
+    function saveLastViewState() {
+        try {
+            if (!currentUser || !navHistory || !navHistory.length) return;
+            const cur = navHistory[navHistory.length - 1];
+            if (cur.viewId === 'view-auth') return;
+            localStorage.setItem('last_view_state', JSON.stringify({ t: Date.now(), phone: currentUser.phone, nav: navHistory.slice(-6) }));
+        } catch (e) {}
+    }
+    function restoreLastViewState() {
+        try {
+            const raw = localStorage.getItem('last_view_state');
+            if (!raw) return;
+            const st = JSON.parse(raw);
+            if (!st || !st.nav || Date.now() - st.t > 6 * 3600 * 1000) return;
+            if (st.phone !== localStorage.getItem('active_user_phone')) return;
+            let nav = st.nav.filter(n => n && RESTORABLE_VIEWS.indexOf(n.viewId) !== -1 && document.getElementById(n.viewId));
+            // الشاشة الأخيرة لازم تكون قابلة للاسترجاع، وإلا نرجع للصفحة الرئيسية
+            const last = st.nav[st.nav.length - 1];
+            if (!last || RESTORABLE_VIEWS.indexOf(last.viewId) === -1) return;
+            if (nav.length === 0 || nav[0].viewId !== 'view-home') nav.unshift({ viewId: 'view-home', title: 'برنامج علوم الأغذية', subtitle: 'الفرقة الرابعة - دفعة 28' });
+            if (nav.length === 1 && nav[0].viewId === 'view-home') return;
+            navHistory = nav;
+            window.history.replaceState({ viewId: 'view-home' }, "");
+            for (let i = 1; i < nav.length; i++) window.history.pushState({ viewId: nav[i].viewId }, "");
+            const cur = nav[nav.length - 1];
+            showViewSection(cur.viewId);
+            updateHeader();
+            const m = { 'view-home': 'nav-home', 'view-stats': 'nav-stats', 'view-leaderboard': 'nav-leaderboard', 'view-profile': 'nav-profile' };
+            updateNavState(m[cur.viewId] || null);
+        } catch (e) {}
+    }
+    window.addEventListener('pagehide', saveLastViewState);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveLastViewState(); });
+
     function showViewSection(viewId) {
         const activeSection = document.querySelector('.view-section.active');
         if (activeSection) activeSection.classList.remove('active');
@@ -1194,6 +1230,7 @@ function openChallengesHub() {
         }
 
         setTimeout(() => {
+            saveLastViewState();
             document.querySelectorAll('.view-section').forEach(sec => sec.style.display = 'none');
             const nextSection = document.getElementById(viewId);
             if (nextSection) {
@@ -1349,6 +1386,7 @@ let hasCheckedDailyLoginSession = false;
         if (loggedInPhone) {
             const bottomNav = document.getElementById('main-bottom-nav');
             if (bottomNav) bottomNav.style.display = 'flex';
+            restoreLastViewState();
 
             if (cachedUserData) {
                 try {
