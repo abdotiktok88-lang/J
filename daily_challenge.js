@@ -51,7 +51,7 @@ function dcNow() {
     return (typeof getRealTimeMs === 'function') ? getRealTimeMs() : Date.now();
 }
 function dcIsAdmin() {
-    return !!(typeof auth !== 'undefined' && auth.currentUser && auth.currentUser.uid === DC_ADMIN_UID);
+    return !!(typeof auth !== 'undefined' && auth.currentUser && (auth.currentUser.uid === DC_ADMIN_UID || (typeof currentUser !== 'undefined' && currentUser && Array.isArray(currentUser.admin_roles) && currentUser.admin_roles.includes('dc'))));
 }
 function dcNum(v) {
     const n = parseInt(v, 10);
