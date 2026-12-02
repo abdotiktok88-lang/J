@@ -1437,6 +1437,7 @@ let hasCheckedDailyLoginSession = false;
                 if (snapshot.exists()) {
                     currentUser = snapshot.val();
                     if (currentUser) delete currentUser.password; // لا نحتفظ بالباسورد القديم في الذاكرة/الكاش
+                    if (typeof hbMaybeShowOnce === 'function') hbMaybeShowOnce();
 
                     if (currentUser.transactions) {
                         db.ref('users/' + loggedInPhone + '/transactions').remove();
@@ -4354,7 +4355,7 @@ if (currentUser) {
         
         const isMaster = (currentUser.phone === "01061032507");
         const myRoles = currentUser.admin_roles || [];
-const allTabs = ['users','analytics','academic','store','tickets','broadcast','books','quiz','codes','achievements','ehbed-quiz', 'levels-sys', 'academy', 'science', 'risk-quiz', 'guess-game', 'notifs', 'roles', 'events', 'october', 'exam-stats', 'champions', 'dc', 'chat'];        
+const allTabs = ['users','analytics','academic','store','tickets','broadcast','books','quiz','codes','achievements','ehbed-quiz', 'levels-sys', 'academy', 'science', 'risk-quiz', 'guess-game', 'notifs', 'roles', 'events', 'october', 'exam-stats', 'champions', 'dc', 'chat', 'honor'];        
         let firstAllowedTab = null;
 if (tabName === 'chat') { loadAdminChatThreadsList(); }
 
@@ -4373,6 +4374,8 @@ if (tabName === 'chat') { loadAdminChatThreadsList(); }
         });
 
         // زرار الصلاحيات (Roles) للأدمن الأساسي فقططط
+        const honorTabBtn = document.getElementById('tab-admin-honor');
+        if (honorTabBtn) honorTabBtn.style.display = isMaster ? 'inline-flex' : 'none';
         const rolesTabBtn = document.getElementById('tab-admin-roles');
         if (rolesTabBtn) rolesTabBtn.style.display = isMaster ? 'inline-flex' : 'none';
 
@@ -4405,7 +4408,7 @@ if (tabName === 'chat') { loadAdminChatThreadsList(); }
     }
     
     // إخفاء كل التبويبات تلقائياً عند التبديل
-    ['users','analytics','academic','store','tickets','broadcast','books','quiz','codes','achievements','ehbed-quiz', 'levels-sys', 'academy', 'science', 'risk-quiz', 'guess-game', 'notifs', 'roles', 'events', 'october', 'exam-stats', 'champions', 'dc', 'chat'].forEach(t => {
+    ['users','analytics','academic','store','tickets','broadcast','books','quiz','codes','achievements','ehbed-quiz', 'levels-sys', 'academy', 'science', 'risk-quiz', 'guess-game', 'notifs', 'roles', 'events', 'october', 'exam-stats', 'champions', 'dc', 'chat', 'honor'].forEach(t => {
         const tabBtn = document.getElementById('tab-admin-' + t);
         const tabSec = document.getElementById('admin-section-' + t);
         if (tabBtn) tabBtn.classList.remove('active');
@@ -4427,6 +4430,7 @@ if (tabName === 'chat') { loadAdminChatThreadsList(); }
     if (tabName === 'academy' && !loadedAdminTabs.academy) { loadAdminAcademyLessons(); loadedAdminTabs.academy = true; }
     if (tabName === 'notifs') { loadAdminNotificationsHistory(); }
     if (tabName === 'roles') { loadSubAdminsList(); }
+    if (tabName === 'honor') { if (currentUser && currentUser.phone === "01061032507") adminLoadHonorList(); }
     if (tabName === 'events') { loadAdminEventsList(); }
     if (tabName === 'chat' && typeof loadAdminChatThreadsList === 'function') { loadAdminChatThreadsList(); }
     if (tabName === 'dc' && typeof openAdminDailyChallengeManager === 'function') { openAdminDailyChallengeManager(); }
@@ -8422,4 +8426,120 @@ async function setupAndroidPWAPushNotifications() {
         // مفيش إذن لسه: نعرض زر بدل ما نفتح طلب الإذن تلقائي
         showEnablePushBanner();
     }
+}
+
+
+// ================= لوحة الشرف (Honor Board) =================
+function hbSafeAvatar(src) {
+    src = String(src || '');
+    return (/^https:\/\//.test(src) || /^data:image\//.test(src)) ? src : 'https://img.icons8.com/fluency/96/user-male.png';
+}
+function hbFetch() {
+    return db.ref('honor_board').once('value').then(snap => {
+        const items = [];
+        snap.forEach(c => { const v = c.val(); if (v && v.name) items.push({ key: c.key, name: String(v.name), avatar: v.avatar, order: v.addedAt || 0 }); });
+        items.sort((a, b) => a.order - b.order);
+        return items;
+    });
+}
+function hbRender(grid, items) {
+    grid.innerHTML = '';
+    if (!items.length) { const e = document.createElement('div'); e.className = 'hb-empty'; e.textContent = 'لسه مفيش أسماء هنا.'; grid.appendChild(e); return; }
+    items.forEach(it => {
+        const item = document.createElement('div'); item.className = 'hb-item';
+        const wrap = document.createElement('div'); wrap.className = 'hb-ring-wrap';
+        const crown = document.createElement('span'); crown.className = 'hb-mini-crown'; crown.innerHTML = '<svg viewBox="0 0 64 40" width="26" height="17" aria-hidden="true"><defs><linearGradient id="hbgm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset="0.5" stop-color="#f5c64f"/><stop offset="1" stop-color="#b8860b"/></linearGradient></defs><path d="M4 34 L8 10 L22 24 L32 4 L42 24 L56 10 L60 34 Z" fill="url(#hbgm)" stroke="#7a5a10" stroke-width="1.5" stroke-linejoin="round"/><rect x="4" y="34" width="56" height="5" rx="2" fill="url(#hbgm)" stroke="#7a5a10" stroke-width="1.5"/><circle cx="8" cy="10" r="3" fill="#fff3c4"/><circle cx="32" cy="4" r="3.2" fill="#fff3c4"/><circle cx="56" cy="10" r="3" fill="#fff3c4"/></svg>';
+        const ring = document.createElement('div'); ring.className = 'hb-ring';
+        const img = document.createElement('img'); img.src = hbSafeAvatar(it.avatar); img.alt = '';
+        ring.appendChild(img); wrap.appendChild(crown); wrap.appendChild(ring);
+        const nm = document.createElement('div'); nm.className = 'hb-name'; nm.textContent = it.name.split(' ').slice(0, 2).join(' ');
+        item.appendChild(wrap); item.appendChild(nm); grid.appendChild(item);
+    });
+}
+function openHonorBoard() {
+    playClickSound();
+    navigateTo('view-honor-board', 'لوحة الشرف', 'شكراً لكل من ساهم');
+    const grid = document.getElementById('hb-grid');
+    if (!grid) return;
+    hbFetch().then(items => hbRender(grid, items)).catch(() => { grid.innerHTML = '<div class="hb-empty">تعذر تحميل اللوحة.</div>'; });
+}
+// ---- تظهر مرة واحدة تلقائياً لكل جهاز (وتظهر تاني بس لو القايمة اتغيرت) ----
+let hbOnceStarted = false;
+function hbListSignature(items) { return items.map(i => i.key).sort().join('|'); }
+function hbCloseOverlay() {
+    const ov = document.getElementById('hb-overlay'); if (ov) ov.style.display = 'none';
+    document.body.style.overflow = '';
+}
+function hbSafeToShow() {
+    if (!currentUser) return false;
+    const act = document.querySelector('.view-section.active');
+    if (!act) return false;
+    if (typeof NO_RESTORE_VIEWS !== 'undefined' && NO_RESTORE_VIEWS.includes(act.id)) return false;
+    if (typeof isClassicQuizActive !== 'undefined' && isClassicQuizActive) return false;
+    if (typeof isPenaltyGameActive !== 'undefined' && isPenaltyGameActive) return false;
+    if (typeof isLevelBossActive !== 'undefined' && isLevelBossActive) return false;
+    if (document.querySelector('.modal-overlay[style*="display: flex"], .modal-overlay[style*="display:flex"]')) return false;
+    return true;
+}
+function hbMaybeShowOnce() {
+    if (hbOnceStarted) return;
+    hbOnceStarted = true;
+    let seen = null;
+    try { seen = localStorage.getItem('hb_seen_sig'); } catch (e) {}
+    hbFetch().then(items => {
+        if (!items.length) return;
+        const sig = hbListSignature(items);
+        if (seen === sig) return;
+        let tries = 0;
+        const timer = setInterval(() => {
+            tries++;
+            if (tries > 300) { clearInterval(timer); return; } // نحاول لحد 10 دقايق
+            if (!hbSafeToShow()) return;
+            clearInterval(timer);
+            const ov = document.getElementById('hb-overlay'); const grid = document.getElementById('hb-ov-grid');
+            if (!ov || !grid) return;
+            hbRender(grid, items);
+            ov.style.display = 'block'; ov.scrollTop = 0;
+            document.body.style.overflow = 'hidden';
+            try { localStorage.setItem('hb_seen_sig', sig); } catch (e) {}
+        }, 2000);
+    }).catch(() => {});
+}
+function adminLoadHonorList() {
+    const box = document.getElementById('adm-honor-list'); if (!box) return;
+    db.ref('honor_board').once('value').then(snap => {
+        box.innerHTML = '';
+        let n = 0;
+        snap.forEach(c => {
+            const v = c.val() || {}; n++;
+            const row = document.createElement('div'); row.className = 'admin-item-card'; row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:8px;';
+            const nm = document.createElement('span'); nm.style.cssText = 'color: var(--accent-gold); font-weight: 900;'; nm.textContent = '👑 ' + (v.name || c.key);
+            const btn = document.createElement('button'); btn.className = 'admin-action-btn danger'; btn.style.cssText = 'padding: 3px 8px; font-size: 0.72rem;'; btn.textContent = 'إزالة ❌';
+            btn.onclick = () => adminRemoveHonor(c.key);
+            row.appendChild(nm); row.appendChild(btn); box.appendChild(row);
+        });
+        if (!n) box.innerHTML = '<p style="text-align:center; color:var(--text-sub);">اللوحة فاضية حالياً.</p>';
+    });
+}
+async function adminAddHonor() {
+    playClickSound();
+    if (!currentUser || currentUser.phone !== "01061032507") { showTopToast('للأدمن الأساسي فقط', 'error'); return; }
+    const q = (document.getElementById('adm-honor-id').value || '').trim();
+    if (!q) { showTopToast('اكتب رقم الهاتف أو الـ ID', 'error'); return; }
+    let phone = null, u = null;
+    const hit = (adminAllUsersData || []).find(x => x && (x.phone === q || String(x.student_id) === q));
+    if (hit) { phone = hit.phone; u = hit; }
+    else {
+        const s = await db.ref('users/' + q.replace(/[.#$\[\]\/]/g, '')).once('value');
+        if (s.exists()) { phone = q; u = s.val(); }
+    }
+    if (!u || !u.name) { showTopToast('مفيش طالب بالبيانات دي. جرّب رقم الهاتف.', 'error'); return; }
+    await db.ref('honor_board/' + phone).set({ name: String(u.name).slice(0, 60), avatar: String(u.avatar || '').slice(0, 20000), addedAt: Date.now() });
+    document.getElementById('adm-honor-id').value = '';
+    showTopToast('تمت إضافة ' + u.name + ' للوحة الشرف ✅', 'success');
+    adminLoadHonorList();
+}
+function adminRemoveHonor(key) {
+    if (!confirm('إزالة من لوحة الشرف؟')) return;
+    db.ref('honor_board/' + key).remove().then(() => { showTopToast('تمت الإزالة', 'info'); adminLoadHonorList(); });
 }
