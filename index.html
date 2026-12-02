@@ -765,17 +765,8 @@
                     </div>
                     <div class="card-arrow" style="color: #c084fc;">←</div>
                 </div>
-<!-- التحدي اليومي المباشر -->
-<div class="app-card" onclick="openDailyChallengeView()" style="border-color: rgba(6, 182, 212, 0.6); background: linear-gradient(135deg, rgba(6, 182, 212, 0.08), transparent);">
-    <div class="card-info">
-        <div class="card-icon" style="background: rgba(6, 182, 212, 0.15); border-color: var(--accent-emerald); font-size: 1.6rem;">⚡</div>
-        <div class="card-text">
-            <h3 style="color: var(--accent-emerald);">التحدي اليومي المباشر 🔥</h3>
-            <p>منافسة جماعية متزامنة على المنهج + العشرة الأوائل</p>
-        </div>
-    </div>
-    <div class="card-arrow" style="color: var(--accent-emerald);">←</div>
-</div>
+<!-- التحديات المباشرة: كل تحدٍ في كارت (يُرسم من daily_challenge.js) -->
+<div id="dc-hub-cards"></div>
 
 <!-- دوري أبطال الدفعة (Live) -->
                 <div class="app-card" onclick="openChampionsLeagueView()" style="border-color: rgba(212, 175, 55, 0.6); background: linear-gradient(135deg, rgba(212, 175, 55, 0.08), transparent);">
@@ -4031,11 +4022,10 @@
             <textarea id="adm-dc-questions-raw" rows="7" placeholder="ما هي درجة بسترة الحليب؟ # 72 م° لمدة 15 ثانية # 100 م° # 50 م° # 37 م°" class="form-input" style="font-size: 0.82rem; line-height: 1.6;"></textarea>
 
             <button onclick="adminPublishDailyChallenge()" class="btn-submit" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #fff; margin-top: 12px;">
-                🚀 نشر التحدي (وأرشفة السابق تلقائياً)
+                🚀 نشر التحدي (يعمل بجانب التحديات الأخرى)
             </button>
-            <button onclick="adminArchiveCurrentDailyChallenge()" class="admin-action-btn danger" style="width: 100%; margin-top: 8px; padding: 9px;">
-                🎁 توزيع الجوائز + إنهاء التحدي ونقله للأرشيف يدوياً
-            </button>
+            <div style="font-size: 0.78rem; font-weight: 800; margin: 14px 0 6px; color: var(--accent-gold);">التحديات المنشورة حالياً:</div>
+            <div id="adm-dc-list"></div>
         </div>
     </div>
 </div>
