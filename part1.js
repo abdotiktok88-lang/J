@@ -4461,7 +4461,8 @@ const roleNamesAr = {
     'analytics': 'الإحصائيات 📊', 'store': 'المتجر 🏷️', 'broadcast': 'رسائل البث 📢', 
     'books': 'روابط الكتب 📥', 'codes': 'الأكواد 🎁', 'achievements': 'الإنجازات 🎖️', 
     'guess-game': 'تخمين الصورة 📱', 'academy': 'أكاديمية الجودة 💼',
-    'october': 'إيفنت أكتوبر 🎖️', 'exam-stats': 'إحصائيات الاختبارات 📊'
+    'october': 'إيفنت أكتوبر 🎖️', 'exam-stats': 'إحصائيات الاختبارات 📊',
+    'dc': 'التحدي اليومي ⚡'
 };
 
 async function assignAdminRoles() {
