@@ -4492,6 +4492,16 @@ async function assignAdminRoles() {
             showTopToast('تم حفظ وتحديث صلاحيات الطالب بنجاح ✅', 'success');
         }
         
+        // قائمة محرري التحدي اليومي (القواعد تقرأ منها): المفتاح = الإيميل بحروف صغيرة والنقاط فواصل
+        try {
+            const tEmail = String((snapshot.val()[targetPhone] || {}).email || '').trim().toLowerCase();
+            if (tEmail) {
+                const dcKey = tEmail.replace(/\./g, ',');
+                if (selectedRoles.includes('dc')) await db.ref('dc_editors/' + dcKey).set(true);
+                else await db.ref('dc_editors/' + dcKey).remove();
+            }
+        } catch (dcErr) { showTopToast('تعذر تحديث صلاحية التحدي اليومي في القواعد', 'error'); }
+
         // تفريغ الحقول وإعادة ضبط الواجهة
         document.getElementById('adm-role-id').value = '';
         document.querySelectorAll('#adm-roles-checkboxes input[type="checkbox"]').forEach(cb => cb.checked = false);
@@ -4571,7 +4581,7 @@ function loadSubAdminsList() {
 function removeSubAdmin(phone) {
     playErrorSound();
     if(confirm('هل أنت متأكد من سحب جميع الصلاحيات من هذا المساعد؟')) {
-        db.ref('users/' + phone + '/admin_roles').remove().then(() => {
+        db.ref('users/' + phone + '/email').once('value').then(es => { const em = String(es.val() || '').trim().toLowerCase(); return em ? db.ref('dc_editors/' + em.replace(/\./g, ',')).remove().catch(() => {}) : null; }).then(() => db.ref('users/' + phone + '/admin_roles').remove()).then(() => {
             showTopToast('تم إزالة المساعد ورجوعه لطالب عادي.', 'info');
             loadAdminData(true); 
             setTimeout(loadSubAdminsList, 1500);
