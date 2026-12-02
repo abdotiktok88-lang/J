@@ -1176,6 +1176,80 @@ function openChallengesHub() {
         navigateTo('view-challenges-hub', 'التحديات والترفيه', 'اختبر معلوماتك ونافس زملائك');
     }
 
+    // ===== حفظ واسترجاع آخر شاشة (لو النظام قفل التطبيق في الخلفية) =====
+    // كل الشاشات بترجع ما عدا الكويزات والأسئلة والامتحانات والمعارك والتحديات
+    const NO_RESTORE_VIEWS = ['view-auth','view-quiz-game','view-penalty-select','view-penalty-arena','view-boss-bomb','view-boss-monster','view-levels-map','view-extra-levels-map','view-exam-player','view-exam-result','view-qbank-reader','view-battle-lobby','view-battle-arena','view-battle-result','view-ehbed-lobby','view-ehbed-game','view-risk-game','view-time-challenge','view-guess-game','view-cl-arena','view-daily-challenge','view-admin-panel'];
+    // شاشات محتواها بيتبني ديناميكياً: بنحفظ شكلها ونرجّعه
+    const SNAPSHOT_VIEWS = ['view-term-subjects','view-subject-content','view-subject-detail','view-dynamic-list','view-lesson-reader','view-unified-sections','view-schedule-detail','view-engineer-hub','view-eng-haccp-master','view-eng-sub-section','view-eng-basics-hub','view-eng-lesson-detail'];
+    function saveLastViewState() {
+        try {
+            if (!currentUser || !navHistory || !navHistory.length) return;
+            let nav = navHistory.slice(-8);
+            // لو الشاشة الحالية كويز/امتحان نحفظ آخر شاشة قبلها
+            while (nav.length > 1 && NO_RESTORE_VIEWS.indexOf(nav[nav.length - 1].viewId) !== -1) nav.pop();
+            if (NO_RESTORE_VIEWS.indexOf(nav[nav.length - 1].viewId) !== -1) return;
+            const st = { t: Date.now(), phone: currentUser.phone, nav: nav, html: {}, g: {} };
+            let total = 0;
+            for (let i = nav.length - 1; i >= 0; i--) {
+                const id = nav[i].viewId;
+                if (SNAPSHOT_VIEWS.indexOf(id) === -1 || st.html[id] !== undefined) continue;
+                const el = document.getElementById(id);
+                if (!el) continue;
+                const h = el.innerHTML;
+                if (total + h.length > 1500000) continue;
+                st.html[id] = h; total += h.length;
+            }
+            try { st.g.subj = currentActiveSubject; st.g.type = currentActiveType; } catch (e) {}
+            try { st.g.cat = currentActiveCategory; } catch (e) {}
+            try {
+                const ls = JSON.stringify(window.tempLessonContentStore || {});
+                if (ls.length < 800000) st.g.lessons = ls;
+            } catch (e) {}
+            try {
+                localStorage.setItem('last_view_state', JSON.stringify(st));
+            } catch (e) {
+                st.html = {}; st.g.lessons = undefined;
+                localStorage.setItem('last_view_state', JSON.stringify(st));
+            }
+        } catch (e) {}
+    }
+    function restoreLastViewState() {
+        try {
+            const raw = localStorage.getItem('last_view_state');
+            if (!raw) return;
+            const st = JSON.parse(raw);
+            if (!st || !st.nav || Date.now() - st.t > 6 * 3600 * 1000) return;
+            if (st.phone !== localStorage.getItem('active_user_phone')) return;
+            const html = st.html || {};
+            let nav = [];
+            for (const n of st.nav) {
+                if (!n || !document.getElementById(n.viewId)) break;
+                if (NO_RESTORE_VIEWS.indexOf(n.viewId) !== -1) break;
+                if (SNAPSHOT_VIEWS.indexOf(n.viewId) !== -1 && html[n.viewId] === undefined) break;
+                nav.push(n);
+            }
+            if (nav.length === 0 || nav[0].viewId !== 'view-home') nav.unshift({ viewId: 'view-home', title: 'برنامج علوم الأغذية', subtitle: 'الفرقة الرابعة - دفعة 28' });
+            if (nav.length === 1) return;
+            const g = st.g || {};
+            try { if (g.subj !== undefined) currentActiveSubject = g.subj; if (g.type !== undefined) currentActiveType = g.type; } catch (e) {}
+            try { if (g.cat !== undefined) currentActiveCategory = g.cat; } catch (e) {}
+            try { if (g.lessons) window.tempLessonContentStore = JSON.parse(g.lessons); } catch (e) {}
+            for (const n of nav) {
+                if (html[n.viewId] !== undefined) document.getElementById(n.viewId).innerHTML = html[n.viewId];
+            }
+            navHistory = nav;
+            window.history.replaceState({ viewId: 'view-home' }, "");
+            for (let i = 1; i < nav.length; i++) window.history.pushState({ viewId: nav[i].viewId }, "");
+            const cur = nav[nav.length - 1];
+            showViewSection(cur.viewId);
+            updateHeader();
+            const m = { 'view-home': 'nav-home', 'view-stats': 'nav-stats', 'view-leaderboard': 'nav-leaderboard', 'view-profile': 'nav-profile' };
+            updateNavState(m[cur.viewId] || null);
+        } catch (e) {}
+    }
+    window.addEventListener('pagehide', saveLastViewState);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveLastViewState(); });
+
     function showViewSection(viewId) {
         const activeSection = document.querySelector('.view-section.active');
         if (activeSection) activeSection.classList.remove('active');
@@ -1194,6 +1268,7 @@ function openChallengesHub() {
         }
 
         setTimeout(() => {
+            saveLastViewState();
             document.querySelectorAll('.view-section').forEach(sec => sec.style.display = 'none');
             const nextSection = document.getElementById(viewId);
             if (nextSection) {
@@ -1349,6 +1424,7 @@ let hasCheckedDailyLoginSession = false;
         if (loggedInPhone) {
             const bottomNav = document.getElementById('main-bottom-nav');
             if (bottomNav) bottomNav.style.display = 'flex';
+            restoreLastViewState();
 
             if (cachedUserData) {
                 try {
