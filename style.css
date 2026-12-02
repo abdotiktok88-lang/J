@@ -3315,3 +3315,67 @@
     background: var(--card-gradient); border: 1px solid var(--accent-gold); color: var(--accent-gold);
     font-size: 0.95rem; font-weight: 800; cursor: pointer;
 }
+
+/* ===== لوحة الشرف (Honor Board) ===== */
+
+.hb-hero { text-align: center; padding: 14px 10px 6px; }
+.hb-hero .hb-crown { display: inline-block; filter: drop-shadow(0 0 12px rgba(255,200,80,.7)); animation: hbFloat 4.5s ease-in-out infinite; }
+.hb-title { font-family: 'Aref Ruqaa', serif; font-size: 2.5rem; margin: 2px 0 0; line-height: 1.5;
+    background: linear-gradient(180deg,#fff3c4,#f5c64f 45%,#b8860b); -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 2px 8px rgba(245,180,40,.35)); }
+.hb-orn { display: flex; align-items: center; justify-content: center; gap: 10px; color: #d4af37; margin: 0 0 12px; }
+.hb-orn i { display: block; width: 70px; height: 1px; background: linear-gradient(90deg,transparent,#d4af37,transparent); }
+.hb-wall { position: relative; border-radius: 22px; padding: 30px 10px 20px;
+    background: linear-gradient(160deg, rgba(27,33,70,.85), rgba(8,10,22,.95));
+    box-shadow: 0 0 0 1px rgba(212,175,55,.55), 0 0 30px rgba(212,175,55,.12), inset 0 0 40px rgba(212,175,55,.06); }
+.hb-grid { display: flex; justify-content: center; flex-wrap: wrap; gap: 26px 14px; }
+.hb-item { width: 96px; text-align: center; }
+.hb-ring-wrap { position: relative; width: 84px; margin: 0 auto; animation: hbFloat 5s ease-in-out infinite; }
+.hb-item:nth-child(2n) .hb-ring-wrap { animation-duration: 5.8s; animation-delay: -1.3s; }
+.hb-item:nth-child(3n) .hb-ring-wrap { animation-duration: 6.4s; animation-delay: -2.6s; }
+.hb-ring { position: relative; width: 84px; height: 84px; border-radius: 50%; padding: 4px;
+    background: conic-gradient(from 200deg,#fff3c4,#d4af37,#7a5a10,#f5d77a,#fff3c4);
+    box-shadow: 0 0 14px rgba(245,190,60,.4), 0 0 2px #fff3c4; animation: hbGlow 3.2s ease-in-out infinite; }
+.hb-ring::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; border: 1px dashed rgba(245,200,90,.5); }
+.hb-ring img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; background: #0b1020; border: 2px solid #0b1020; display: block; }
+.hb-mini-crown { position: absolute; top: -17px; left: 50%; transform: translateX(-50%); z-index: 2; filter: drop-shadow(0 0 5px rgba(255,200,80,.8)); }
+.hb-name { margin-top: 12px; font-size: .84rem; font-weight: 800; color: #f6dc95; line-height: 1.5; }
+.hb-thanks { position: relative; margin: 22px 0 8px; padding: 26px 20px 22px; border-radius: 20px; text-align: center;
+    background: linear-gradient(145deg,#12172f,#080a16); box-shadow: 0 0 0 1px rgba(212,175,55,.45), 0 0 26px rgba(212,175,55,.1), inset 0 0 24px rgba(212,175,55,.06); }
+.hb-thanks::before, .hb-thanks::after { content: ''; position: absolute; left: 14px; right: 14px; height: 1px; background: linear-gradient(90deg,transparent,rgba(212,175,55,.7),transparent); }
+.hb-thanks::before { top: 10px; } .hb-thanks::after { bottom: 10px; }
+.hb-qmark { font-family: 'Aref Ruqaa', serif; font-size: 2.6rem; line-height: .6; color: #d4af37; opacity: .8; display: block; margin-bottom: 8px; }
+.hb-thanks-text { font-size: .95rem; font-weight: 700; line-height: 2.1; color: #f3e3b0; }
+.hb-empty { text-align: center; color: var(--text-sub); font-size: .85rem; padding: 18px 6px; width: 100%; }
+@keyframes hbFloat { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes hbGlow { 0%,100% { box-shadow: 0 0 10px rgba(245,190,60,.3), 0 0 2px #fff3c4; } 50% { box-shadow: 0 0 24px rgba(255,205,90,.75), 0 0 4px #fff3c4; } }
+@media (prefers-reduced-motion: reduce) { .hb-ring-wrap, .hb-ring, .hb-hero .hb-crown { animation: none !important; } }
+
+/* خلفية لوحة الشرف المتحركة (خفيفة: transform/opacity فقط) */
+#view-honor-board { position: relative; overflow: hidden; border-radius: 18px; min-height: 70vh; background: none; }
+#view-honor-board > :not(.hb-bg) { position: relative; z-index: 1; }
+#hb-overlay > div:not(.hb-bg) { position: relative; z-index: 1; }
+.hb-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+    background: radial-gradient(ellipse at 50% 0%, #1b2146 0%, #0a0d1c 55%, #04050b 100%); }
+.hb-bg.hb-fixed { position: fixed; }
+.hb-bg i { position: absolute; display: block; }
+.hb-blob { width: 70vmax; height: 70vmax; border-radius: 50%; will-change: transform; }
+.hb-blob.b1 { top: -30vmax; right: -25vmax; background: radial-gradient(circle, rgba(99,102,241,.28), transparent 65%); animation: hbDrift1 28s ease-in-out infinite; }
+.hb-blob.b2 { bottom: -35vmax; left: -30vmax; background: radial-gradient(circle, rgba(245,158,11,.16), transparent 65%); animation: hbDrift2 34s ease-in-out infinite; }
+.hb-rays { top: -60%; left: 50%; width: 200vmax; height: 200vmax; margin-left: -100vmax; will-change: transform;
+    background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,214,120,.07) 0deg 6deg, transparent 6deg 24deg);
+    -webkit-mask-image: radial-gradient(circle, #000 0%, transparent 35%); mask-image: radial-gradient(circle, #000 0%, transparent 35%);
+    animation: hbSpin 160s linear infinite; }
+.hb-stars { inset: 0; opacity: .9; animation: hbTwinkle 4.5s ease-in-out infinite;
+    background-image: radial-gradient(2.4px 2.4px at 12% 18%, #fff 50%, transparent 51%), radial-gradient(1.7px 1.7px at 78% 12%, #fff 50%, transparent 51%), radial-gradient(2.7px 2.7px at 55% 40%, #ffe9b0 50%, transparent 51%), radial-gradient(1.7px 1.7px at 30% 62%, #fff 50%, transparent 51%), radial-gradient(2.2px 2.2px at 88% 70%, #fff 50%, transparent 51%), radial-gradient(1.7px 1.7px at 8% 88%, #ffe9b0 50%, transparent 51%), radial-gradient(2.0px 2.0px at 66% 92%, #fff 50%, transparent 51%);
+    background-size: 340px 420px; }
+.hb-stars.s2 { animation-duration: 6.3s; animation-delay: -2.4s; opacity: .55; background-position: 170px 210px; background-size: 290px 360px; }
+.hb-gold { left: 0; right: 0; top: 0; height: 200%; will-change: transform; animation: hbRise 46s linear infinite;
+    background-image: radial-gradient(2.5px 2.5px at 15% 20%, rgba(255,215,110,.9) 50%, transparent 55%), radial-gradient(2px 2px at 70% 35%, rgba(255,200,80,.75) 50%, transparent 55%), radial-gradient(3px 3px at 40% 60%, rgba(255,225,140,.8) 50%, transparent 55%), radial-gradient(2px 2px at 85% 80%, rgba(255,200,80,.7) 50%, transparent 55%), radial-gradient(2.5px 2.5px at 25% 92%, rgba(255,215,110,.8) 50%, transparent 55%);
+    background-size: 100% 50%; background-repeat: repeat-y; }
+@keyframes hbDrift1 { 0%,100% { transform: translate(0,0); } 50% { transform: translate(-8vmax,10vmax); } }
+@keyframes hbDrift2 { 0%,100% { transform: translate(0,0); } 50% { transform: translate(10vmax,-8vmax); } }
+@keyframes hbSpin { to { transform: rotate(360deg); } }
+@keyframes hbTwinkle { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
+@keyframes hbRise { from { transform: translateY(0); } to { transform: translateY(-50%); } }
+@media (prefers-reduced-motion: reduce) { .hb-bg i { animation: none !important; } }
