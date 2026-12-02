@@ -48,7 +48,6 @@ document.addEventListener("DOMContentLoaded", () => {
         if (typeof listenToContentMarkers === 'function') listenToContentMarkers();
 if (typeof listenToAcademicMarkers === 'function') listenToAcademicMarkers();
 listenToAppNotifications();
-initDynamicQuotesFeed();
 listenToHomeAlertsTicker();
     }
 });
@@ -1178,7 +1177,7 @@ function openChallengesHub() {
 
     // ===== حفظ واسترجاع آخر شاشة (لو النظام قفل التطبيق في الخلفية) =====
     // كل الشاشات بترجع ما عدا الكويزات والأسئلة والامتحانات والمعارك والتحديات
-    const NO_RESTORE_VIEWS = ['view-auth','view-quiz-game','view-penalty-select','view-penalty-arena','view-boss-bomb','view-boss-monster','view-levels-map','view-extra-levels-map','view-exam-player','view-exam-result','view-qbank-reader','view-battle-lobby','view-battle-arena','view-battle-result','view-ehbed-lobby','view-ehbed-game','view-risk-game','view-time-challenge','view-guess-game','view-cl-arena','view-daily-challenge','view-admin-panel'];
+    const NO_RESTORE_VIEWS = ['view-auth','view-quiz-game','view-penalty-select','view-penalty-arena','view-boss-bomb','view-boss-monster','view-levels-map','view-extra-levels-map','view-exam-player','view-exam-result','view-qbank-reader','view-battle-lobby','view-battle-arena','view-battle-result','view-ehbed-lobby','view-ehbed-game','view-risk-game','view-time-challenge','view-guess-game','view-cl-arena','view-daily-challenge','view-quotes-archive','view-admin-panel'];
     // شاشات محتواها بيتبني ديناميكياً: بنحفظ شكلها ونرجّعه
     const SNAPSHOT_VIEWS = ['view-term-subjects','view-subject-content','view-subject-detail','view-dynamic-list','view-lesson-reader','view-unified-sections','view-schedule-detail','view-engineer-hub','view-eng-haccp-master','view-eng-sub-section','view-eng-basics-hub','view-eng-lesson-detail'];
     function saveLastViewState() {
@@ -4355,7 +4354,7 @@ if (currentUser) {
         
         const isMaster = (currentUser.phone === "01061032507");
         const myRoles = currentUser.admin_roles || [];
-const allTabs = ['users','analytics','academic','store','tickets','broadcast','books','quiz','codes','achievements','ehbed-quiz', 'levels-sys', 'academy', 'science', 'risk-quiz', 'guess-game', 'notifs', 'quotes', 'roles', 'events', 'october', 'exam-stats', 'champions', 'dc', 'chat'];        
+const allTabs = ['users','analytics','academic','store','tickets','broadcast','books','quiz','codes','achievements','ehbed-quiz', 'levels-sys', 'academy', 'science', 'risk-quiz', 'guess-game', 'notifs', 'roles', 'events', 'october', 'exam-stats', 'champions', 'dc', 'chat'];        
         let firstAllowedTab = null;
 if (tabName === 'chat') { loadAdminChatThreadsList(); }
 
@@ -4406,7 +4405,7 @@ if (tabName === 'chat') { loadAdminChatThreadsList(); }
     }
     
     // إخفاء كل التبويبات تلقائياً عند التبديل
-    ['users','analytics','academic','store','tickets','broadcast','books','quiz','codes','achievements','ehbed-quiz', 'levels-sys', 'academy', 'science', 'risk-quiz', 'guess-game', 'notifs', 'quotes', 'roles', 'events', 'october', 'exam-stats', 'champions', 'dc', 'chat'].forEach(t => {
+    ['users','analytics','academic','store','tickets','broadcast','books','quiz','codes','achievements','ehbed-quiz', 'levels-sys', 'academy', 'science', 'risk-quiz', 'guess-game', 'notifs', 'roles', 'events', 'october', 'exam-stats', 'champions', 'dc', 'chat'].forEach(t => {
         const tabBtn = document.getElementById('tab-admin-' + t);
         const tabSec = document.getElementById('admin-section-' + t);
         if (tabBtn) tabBtn.classList.remove('active');
@@ -4427,7 +4426,6 @@ if (tabName === 'chat') { loadAdminChatThreadsList(); }
     if (tabName === 'ehbed-quiz' && !loadedAdminTabs.ehbed) { loadAdminEhbedQuestions(); loadedAdminTabs.ehbed = true; }
     if (tabName === 'academy' && !loadedAdminTabs.academy) { loadAdminAcademyLessons(); loadedAdminTabs.academy = true; }
     if (tabName === 'notifs') { loadAdminNotificationsHistory(); }
-    if (tabName === 'quotes') { if(typeof loadAdminQuotesList === 'function') loadAdminQuotesList(); }
     if (tabName === 'roles') { loadSubAdminsList(); }
     if (tabName === 'events') { loadAdminEventsList(); }
     if (tabName === 'chat' && typeof loadAdminChatThreadsList === 'function') { loadAdminChatThreadsList(); }
@@ -4455,7 +4453,7 @@ if (tabName === 'chat') { loadAdminChatThreadsList(); }
 
 // ================= محرك إدارة وتعديل المساعدين =================
 const roleNamesAr = {
-    'notifs': 'الإشعارات 🔔', 'quotes': 'الاقتباسات 📜', 'quiz': 'الكلاسيك 🧠', 'ehbed-quiz': 'اهبد صح 🔢',
+    'notifs': 'الإشعارات 🔔', 'quiz': 'الكلاسيك 🧠', 'ehbed-quiz': 'اهبد صح 🔢',
     'risk-quiz': 'ريسك ⚡', 'levels-sys': 'المستويات 🗺️', 'science': 'المحتوى العلمي 📚',
     'academic': 'المنظم الأكاديمي 🎓', 'tickets': 'الشكاوى 📩', 'users': 'الطلاب 👥', 
     'analytics': 'الإحصائيات 📊', 'store': 'المتجر 🏷️', 'broadcast': 'رسائل البث 📢', 
