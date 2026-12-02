@@ -17,6 +17,16 @@ let dcQLocked = false;
 let dcRewardBusy = false;
 let dcFinishTried = {};
 let dcLocalResult = null;
+// ===== تحديات متعددة في نفس الوقت =====
+// dcCurrentPath: مسار التحدي المفتوح حالياً في Firebase ('daily_challenge' للتحدي القديم، أو 'daily_challenges/<id>')
+let dcCurrentPath = 'daily_challenge';
+let dcCurrentId = 'legacy';
+let dcMeta = {};            // بيانات خفيفة لكروت التحديات (بدون المشاركين)
+let dcMetaStarted = false;
+let dcAutoRewardTried = {};
+let dcOpenListener = null;
+let dcHubInterval = null;
+function dcPathFor(id) { return (!id || id === 'legacy') ? 'daily_challenge' : 'daily_challenges/' + id; }
 
 // دمج نتيجة الطالب المحلية فوراً (حتى لا ينتظر وصول التحديث من السيرفر)
 function dcApplyLocalResult() {
@@ -31,8 +41,9 @@ function dcApplyLocalResult() {
 
 // إعادة تحميل التحدي مرة واحدة من السيرفر ثم إعادة الرسم
 function dcRefreshOnce() {
-    return db.ref('daily_challenge').once('value').then(snap => {
-        if (dcPlaying) return;
+    const rPath = dcCurrentPath;
+    return db.ref(rPath).once('value').then(snap => {
+        if (dcPlaying || rPath !== dcCurrentPath) return;
         dcCurrentData = snap.exists() ? snap.val() : null;
         renderDailyChallengeScreen();
     });
@@ -86,11 +97,136 @@ function dcPrizeText(p) {
     return parts.length ? parts.join(' + ') : '—';
 }
 
-// فتح شاشة التحدي اليومي
+// زر التحدي في الصفحة الرئيسية: يفتح قائمة التحديات (كل تحدٍ في كارت)
 function openDailyChallengeView() {
+    if (typeof openChallengesHub === 'function') { openChallengesHub(); return; }
     if (typeof playClickSound === 'function') playClickSound();
-    navigateTo('view-daily-challenge', 'التحدي اليومي المفتوح ⚡', 'العب مرة واحدة قبل انتهاء الوقت وتصدّر القائمة');
-    initDailyChallengeSync();
+    navigateTo('view-challenges-hub', 'التحديات والترفيه', 'اختبر معلوماتك ونافس زملائك');
+}
+
+// فتح تحدٍ واحد محدد
+function dcOpenChallenge(id) {
+    if (dcPlaying) { showTopToast('أنت داخل تحدٍ الآن، أنهِه أولاً', 'error'); return; }
+    if (typeof playClickSound === 'function') playClickSound();
+    id = id || 'legacy';
+    const path = dcPathFor(id);
+    if (dcOpenListener) { dcOpenListener.ref.off('value', dcOpenListener.fn); dcOpenListener = null; }
+    dcCurrentPath = path;
+    dcCurrentId = id;
+    dcCurrentData = null;
+    dcLastPhase = null;
+    dcStopLoop();
+    navigateTo('view-daily-challenge', 'التحدي المباشر ⚡', 'العب مرة واحدة قبل انتهاء الوقت وتصدّر القائمة');
+    const live = document.getElementById('dc-tab-live');
+    const arch = document.getElementById('dc-tab-archive');
+    if (live) live.style.display = 'block';
+    if (arch) arch.style.display = 'none';
+    const btns = document.querySelectorAll('#view-daily-challenge .cl-tab-btn');
+    btns.forEach((b, i) => b.classList.toggle('active', i === 0));
+    const box = document.getElementById('dc-live-container');
+    if (box) box.innerHTML = '<p style="text-align:center; color: var(--text-sub); font-size: 0.85rem; padding: 30px 0;">جاري تحميل التحدي... ⏳</p>';
+    const ref = db.ref(path);
+    const fn = snap => {
+        if (dcCurrentPath !== path) return;
+        dcCurrentData = snap.exists() ? snap.val() : null;
+        renderDailyChallengeScreen();
+    };
+    ref.on('value', fn, () => { if (dcCurrentPath === path) { dcCurrentData = null; renderDailyChallengeScreen(); } });
+    dcOpenListener = { ref: ref, fn: fn };
+}
+
+// ===== بيانات كروت التحديات (خفيفة) =====
+function dcMetaState(m) {
+    return getDCComputedState(Object.assign({}, m, { questions: new Array(parseInt(m.qCount) || 0).fill(0) }));
+}
+function dcStartMetaSync() {
+    if (dcMetaStarted) return;
+    dcMetaStarted = true;
+    const legacy = {};
+    const rebuildLegacy = () => {
+        if (legacy.title && legacy.qCount > 0) {
+            dcMeta.legacy = { id: 'legacy', title: legacy.title, topic: legacy.topic, startTimeIso: legacy.startTimeIso, endAtMs: legacy.endAtMs, status: legacy.status, questionDurationSec: legacy.questionDurationSec, qCount: legacy.qCount, prizes: legacy.prizes, rewarded: legacy.rewarded === true };
+        } else { delete dcMeta.legacy; }
+        dcRenderHub();
+    };
+    ['title', 'topic', 'startTimeIso', 'endAtMs', 'status', 'questionDurationSec', 'prizes', 'rewarded'].forEach(k => {
+        db.ref('daily_challenge/' + k).on('value', s => { legacy[k] = s.val(); rebuildLegacy(); }, () => {});
+    });
+    db.ref('daily_challenge/questions').on('value', s => { legacy.qCount = s.numChildren(); rebuildLegacy(); }, () => {});
+    db.ref('daily_challenges_index').on('value', s => {
+        Object.keys(dcMeta).forEach(k => { if (k !== 'legacy') delete dcMeta[k]; });
+        const o = s.val() || {};
+        Object.keys(o).forEach(k => { if (o[k] && o[k].title) dcMeta[k] = Object.assign({}, o[k], { id: k }); });
+        dcRenderHub();
+    }, () => {});
+    if (!dcHubInterval) dcHubInterval = setInterval(dcHubTick, 1000);
+}
+if (typeof auth !== 'undefined' && auth.onAuthStateChanged) {
+    auth.onAuthStateChanged(u => { if (u) dcStartMetaSync(); });
+}
+
+function dcSortedMetaIds() {
+    const rank = { open: 0, waiting: 1, ended: 2 };
+    return Object.keys(dcMeta).sort((x, y) => {
+        const rx = rank[dcMetaState(dcMeta[x]).phase] ?? 3, ry = rank[dcMetaState(dcMeta[y]).phase] ?? 3;
+        if (rx !== ry) return rx - ry;
+        return (Date.parse(dcMeta[y].startTimeIso) || 0) - (Date.parse(dcMeta[x].startTimeIso) || 0);
+    });
+}
+
+function dcRenderHub() {
+    const box = document.getElementById('dc-hub-cards');
+    if (box) {
+        const ids = dcSortedMetaIds();
+        if (!ids.length) {
+            box.innerHTML = `<div class="app-card" style="border-color: rgba(6, 182, 212, 0.3); cursor: default;"><div class="card-info"><div class="card-icon" style="font-size: 1.6rem;">⚡</div><div class="card-text"><h3 style="color: var(--accent-emerald);">التحدي المباشر</h3><p>لا يوجد تحدٍ مفتوح الآن، ترقّب التحدي القادم</p></div></div></div>`;
+        } else {
+            box.innerHTML = ids.map(id => {
+                const m = dcMeta[id];
+                const st = dcMetaState(m);
+                let badge, clock = '';
+                if (st.phase === 'open') { badge = '🟢 مفتوح الآن'; clock = `ينتهي بعد <span class="dc-hub-clock" data-id="${dcEsc(id)}" data-ph="open" data-t="${st.endMs}">${dcFmtClock(st.endMs - dcNow())}</span>`; }
+                else if (st.phase === 'waiting') { badge = '⏳ لم يبدأ بعد'; clock = `يبدأ بعد <span class="dc-hub-clock" data-id="${dcEsc(id)}" data-ph="waiting" data-t="${st.startMs}">${dcFmtClock(st.startMs - dcNow())}</span>`; }
+                else { badge = '🏁 انتهى'; clock = 'شاهد النتائج'; }
+                const pz = dcHasPrizes(m) ? ` • 🎁 ${dcEsc(dcPrizeText(dcGetPrizes(m)[0]))} للأول` : '';
+                return `<div class="app-card" onclick="dcOpenChallenge('${dcEsc(id)}')" style="border-color: rgba(6, 182, 212, 0.6); background: linear-gradient(135deg, rgba(6, 182, 212, 0.08), transparent);">
+    <div class="card-info">
+        <div class="card-icon" style="background: rgba(6, 182, 212, 0.15); border-color: var(--accent-emerald); font-size: 1.6rem;">⚡</div>
+        <div class="card-text">
+            <h3 style="color: var(--accent-emerald);">${dcEsc(m.title)}</h3>
+            <p>${badge} • ${clock}${pz}</p>
+            <p style="font-size: 0.72rem; opacity: 0.85;">${dcEsc(m.topic || '')} • ${parseInt(m.qCount) || 0} سؤال</p>
+        </div>
+    </div>
+    <div class="card-arrow" style="color: var(--accent-emerald);">←</div>
+</div>`;
+            }).join('');
+        }
+    }
+    dcRenderAdminList();
+}
+
+function dcHubTick() {
+    document.querySelectorAll('.dc-hub-clock').forEach(el => {
+        const t = Number(el.getAttribute('data-t'));
+        const left = t - dcNow();
+        if (left <= 0) { dcRenderHub(); return; }
+        el.innerText = dcFmtClock(left);
+    });
+    dcAutoRewardScan();
+}
+
+// الأدمن فقط: توزيع جوائز أي تحدٍ انتهى ولم توزع جوائزه (واحد في كل مرة)
+function dcAutoRewardScan() {
+    if (!dcIsAdmin() || dcRewardBusy) return;
+    for (const id of Object.keys(dcMeta)) {
+        const m = dcMeta[id];
+        if (m.rewarded === true || dcAutoRewardTried[id] || !dcHasPrizes(m)) continue;
+        if (dcMetaState(m).phase !== 'ended') continue;
+        dcAutoRewardTried[id] = true;
+        dcRewardCore(false, id);
+        return;
+    }
 }
 
 // التبديل بين تبويبي (التحدي المباشر / التحديات السابقة)
@@ -105,17 +241,6 @@ function switchDCTab(tabName, btnEl) {
     if (tabName === 'archive') {
         loadDailyChallengeArchive();
     }
-}
-
-// المزامنة اللحظية مع Firebase
-let dcSyncStarted = false;
-function initDailyChallengeSync() {
-    if (dcSyncStarted) { renderDailyChallengeScreen(); dcRefreshOnce(); return; }
-    dcSyncStarted = true;
-    db.ref('daily_challenge').on('value', snap => {
-        dcCurrentData = snap.exists() ? snap.val() : null;
-        renderDailyChallengeScreen();
-    });
 }
 
 // تحديد حالة التحدي: idle / waiting / open / ended (بوقت السيرفر)
@@ -308,7 +433,7 @@ function startDCPlay() {
     if (state.phase !== 'open') { showTopToast('التحدي غير متاح الآن', 'error'); return; }
     if (typeof playClickSound === 'function') playClickSound();
 
-    const pRef = db.ref(`daily_challenge/participants/${currentUser.phone}`);
+    const pRef = db.ref(`${dcCurrentPath}/participants/${currentUser.phone}`);
     dcPlaying = true; // يمنع إعادة الرسم من إنهاء المحاولة تلقائياً قبل رد السيرفر
     // قفل مؤقت: لا يجوز للمؤقّت (dcTick) أن يعتبر السؤال منتهياً قبل رد السيرفر وعرض السؤال الأول
     dcQLocked = true;
@@ -460,7 +585,7 @@ function dcFinishPlay() {
             avatar: currentUser.avatar || 'https://img.icons8.com/fluency/96/user-male.png'
         }, finishData)
     };
-    const pRef = db.ref(`daily_challenge/participants/${currentUser.phone}`);
+    const pRef = db.ref(`${dcCurrentPath}/participants/${currentUser.phone}`);
     pRef.update(finishData).then(() => {
         if (typeof playSuccessSound === 'function') playSuccessSound();
         dcRefreshOnce();
@@ -607,20 +732,22 @@ function dcMaybeAutoReward() {
     if (!dcIsAdmin() || !dcCurrentData || dcCurrentData.rewarded === true) return;
     if (!dcHasPrizes(dcCurrentData)) return;
     if (getDCComputedState(dcCurrentData).phase !== 'ended') return;
-    dcRewardCore(false);
+    dcRewardCore(false, dcCurrentId);
 }
 
-function adminDistributeDCRewards() {
+function adminDistributeDCRewards(id) {
     if (typeof playClickSound === 'function') playClickSound();
-    dcRewardCore(true);
+    dcRewardCore(true, id || dcCurrentId);
 }
 
 // يوزع الجوائز مرة واحدة فقط. يرجع Promise<true|false>
-function dcRewardCore(manual) {
+function dcRewardCore(manual, id) {
+    const rId = id || dcCurrentId;
+    const rPath = dcPathFor(rId);
     if (!dcIsAdmin()) { if (manual) showTopToast('التوزيع من حساب الأدمن فقط', 'error'); return Promise.resolve(false); }
     if (dcRewardBusy) return Promise.resolve(false);
     dcRewardBusy = true;
-    const dcRef = db.ref('daily_challenge');
+    const dcRef = db.ref(rPath);
     return dcRef.once('value').then(snap => {
         const dc = snap.val();
         if (!dc || !Array.isArray(dc.questions)) return false;
@@ -648,14 +775,15 @@ function dcRewardCore(manual) {
                     updates[base + '/xp'] = newXp;
                     updates[base + '/points'] = newXp;
                 }
-                const pBase = 'daily_challenge/participants/' + w.phone;
+                const pBase = rPath + '/participants/' + w.phone;
                 updates[pBase + '/rewarded'] = true;
                 updates[pBase + '/rewardRank'] = i + 1;
                 updates[pBase + '/rewardCoins'] = prize.coins;
                 updates[pBase + '/rewardXp'] = prize.xp;
             });
-            updates['daily_challenge/rewarded'] = true;
-            updates['daily_challenge/rewardedAt'] = now;
+            updates[rPath + '/rewarded'] = true;
+            updates[rPath + '/rewardedAt'] = now;
+            if (rId !== 'legacy') updates['daily_challenges_index/' + rId + '/rewarded'] = true;
             return db.ref().update(updates).then(() => {
                 if (manual || winners.length) showTopToast(`🎁 تم توزيع جوائز التحدي على ${winners.length} فائز`, 'success');
                 return true;
@@ -819,6 +947,7 @@ function answerDCPracticeQuestion(qIdx, selectedIdx) {
 
 // ================= لوحة تحكم الأدمن للتحدي اليومي =================
 function openAdminDailyChallengeManager() {
+    dcRenderAdminList();
     openModal('modal-admin-dc');
 }
 
@@ -884,7 +1013,7 @@ function adminPublishDailyChallenge() {
     let startMs = startInput ? Date.parse(startInput) : nowMs;
     if (isNaN(startMs)) startMs = nowMs;
     const endAtMs = startMs + Math.round(hours * 3600000);
-    const newId = 'dc_' + Date.now();
+    const newId = db.ref('daily_challenges').push().key;
     const payload = {
         id: newId,
         title: title,
@@ -900,49 +1029,74 @@ function adminPublishDailyChallenge() {
         createdAt: nowMs
     };
 
-    db.ref('daily_challenge').once('value').then(oldSnap => {
-        const old = oldSnap.exists() ? oldSnap.val() : null;
-        const hasOld = !!(old && old.title && Array.isArray(old.questions));
-        if (hasOld && getDCComputedState(old).phase !== 'ended' && !confirm('يوجد تحدٍ ما زال مفتوحاً. نشر تحدٍ جديد سيلغيه ويؤرشفه. متأكد؟')) {
-            return null;
-        }
-        // توزيع جوائز التحدي السابق أولاً إن كان منتهياً ولم تُوزع (ثم الأرشفة بنتيجة محدثة)
-        const prep = (hasOld && old.rewarded !== true && dcHasPrizes(old) && getDCComputedState(old).phase === 'ended')
-            ? dcRewardCore(false).then(() => db.ref('daily_challenge').once('value'))
-            : Promise.resolve(oldSnap);
-        return prep.then(snap => {
-            const prev = snap.exists() ? snap.val() : null;
-            const archivePromise = (prev && prev.title && Array.isArray(prev.questions))
-                ? db.ref(`daily_challenges_archive/${prev.id || ('dc_old_' + Date.now())}`).set(prev)
-                : Promise.resolve();
-            return archivePromise.then(() => db.ref('daily_challenge').set(payload)).then(() => true);
-        });
-    }).then(done => {
-        if (!done) return;
+    // التحدي الجديد يُنشر بجانب التحديات المفتوحة (لا يلغي ولا يؤرشف أي تحدٍ آخر)
+    const meta = {
+        id: newId,
+        title: title,
+        topic: payload.topic,
+        startTimeIso: payload.startTimeIso,
+        questionDurationSec: qSec,
+        endAtMs: endAtMs,
+        prizes: prizes,
+        rewarded: false,
+        status: 'scheduled',
+        qCount: parsedQuestions.length
+    };
+    const upd = {};
+    upd['daily_challenges/' + newId] = payload;
+    upd['daily_challenges_index/' + newId] = meta;
+    db.ref().update(upd).then(() => {
         if (typeof playSuccessSound === 'function') playSuccessSound();
-        showTopToast(`تم نشر التحدي (${parsedQuestions.length} سؤال • ${hours} ساعة) وأرشفة السابق ⚡`, 'success');
+        showTopToast(`تم نشر التحدي (${parsedQuestions.length} سؤال • ${hours} ساعة) ⚡`, 'success');
+        ['adm-dc-title', 'adm-dc-topic', 'adm-dc-questions-raw'].forEach(i => { const e = document.getElementById(i); if (e) e.value = ''; });
         closeModal('modal-admin-dc');
     }).catch(() => showTopToast('تعذر نشر التحدي', 'error'));
 }
 
+// قائمة الأدمن: كل تحدٍ منشور مع أزرار التوزيع والإنهاء
+function dcRenderAdminList() {
+    const box = document.getElementById('adm-dc-list');
+    if (!box) return;
+    const ids = dcSortedMetaIds();
+    if (!ids.length) { box.innerHTML = '<p style="text-align:center; font-size:0.78rem; color: var(--text-sub);">لا توجد تحديات منشورة حالياً</p>'; return; }
+    const names = { open: '🟢 مفتوح', waiting: '⏳ لم يبدأ', ended: '🏁 انتهى' };
+    box.innerHTML = ids.map(id => {
+        const m = dcMeta[id];
+        const ph = dcMetaState(m).phase;
+        const canReward = dcHasPrizes(m) && m.rewarded !== true && ph === 'ended';
+        const sid = dcEsc(id);
+        return `<div class="auth-card" style="padding: 10px; margin-bottom: 8px;">
+            <div style="font-size: 0.82rem; font-weight: 800; margin-bottom: 6px;">${dcEsc(m.title)} <span style="font-size:0.7rem; color: var(--text-sub);">(${names[ph] || ''})</span></div>
+            ${canReward ? `<button class="admin-action-btn" style="width:100%; padding:8px; margin-bottom:6px;" onclick="adminDistributeDCRewards('${sid}')">🎁 وزّع الجوائز</button>` : ''}
+            <button class="admin-action-btn danger" style="width:100%; padding:8px;" onclick="adminArchiveDC('${sid}')">🏁 إنهاء ونقل للأرشيف</button>
+        </div>`;
+    }).join('');
+}
+
 // إنهاء التحدي: يوزع الجوائز (إن وُجدت ولم تُوزع) ثم ينقله للأرشيف
-function adminArchiveCurrentDailyChallenge() {
-    db.ref('daily_challenge').once('value').then(snap => {
+function adminArchiveDC(id) {
+    if (!dcIsAdmin()) return;
+    const path = dcPathFor(id);
+    db.ref(path).once('value').then(snap => {
         if (!snap.exists()) return null;
         const data = snap.val();
         const phase = getDCComputedState(data).phase;
         const needRewards = dcHasPrizes(data) && data.rewarded !== true;
-        let msg = 'هل تريد إنهاء التحدي الحالي ونقله لقائمة التحديات السابقة؟';
+        let msg = `هل تريد إنهاء التحدي "${data.title || ''}" ونقله لقائمة التحديات السابقة؟`;
         if (phase !== 'ended') msg = 'التحدي ما زال مفتوحاً! سيُنهى الآن' + (needRewards ? ' وتُوزع الجوائز على أول 3 حسب الترتيب الحالي' : '') + ' ثم يُنقل للأرشيف. متأكد؟';
         else if (needRewards) msg = 'ستُوزع الجوائز على أول 3 ثم يُنقل التحدي للأرشيف. متابعة؟';
         if (!confirm(msg)) return null;
 
-        const endNow = (phase !== 'ended')
-            ? db.ref('daily_challenge/status').set('ended')
-            : Promise.resolve();
+        let endNow = Promise.resolve();
+        if (phase !== 'ended') {
+            const u0 = {};
+            u0[path + '/status'] = 'ended';
+            if (id !== 'legacy') u0['daily_challenges_index/' + id + '/status'] = 'ended';
+            endNow = db.ref().update(u0);
+        }
         return endNow
-            .then(() => needRewards ? dcRewardCore(true) : true)
-            .then(() => db.ref('daily_challenge').once('value'))
+            .then(() => needRewards ? dcRewardCore(true, id) : true)
+            .then(() => db.ref(path).once('value'))
             .then(s2 => {
                 const fresh = s2.val();
                 if (!fresh) return null;
@@ -952,9 +1106,11 @@ function adminArchiveCurrentDailyChallenge() {
                 }
                 fresh.status = 'ended';
                 const archId = fresh.id || ('dc_' + Date.now());
-                return db.ref(`daily_challenges_archive/${archId}`).set(fresh)
-                    .then(() => db.ref('daily_challenge').remove())
-                    .then(() => true);
+                const upd = {};
+                upd['daily_challenges_archive/' + archId] = fresh;
+                upd[path] = null;
+                if (id !== 'legacy') upd['daily_challenges_index/' + id] = null;
+                return db.ref().update(upd).then(() => true);
             });
     }).then(done => {
         if (done) showTopToast('تم إنهاء التحدي ونقله للأرشيف بنجاح ✅', 'info');
