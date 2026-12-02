@@ -333,6 +333,9 @@
 
             <hr style="border: none; border-top: 1px solid var(--border-card); margin: 10px 20px;">
 
+            <div class="sidebar-link" onclick="openHonorBoard(); closeSidebar();">
+                <img src="https://img.icons8.com/fluency/96/medal.png" alt="Honor"> لوحة الشرف
+            </div>
             <div class="sidebar-link" onclick="navigateTo('view-about', 'عن التطبيق', 'معلومات حول التطبيق'); closeSidebar();">
                 <img src="https://img.icons8.com/fluency/96/info.png" alt="About"> عن التطبيق
             </div>
@@ -977,7 +980,41 @@
             </div>
         </div>
 
-        <!-- 1v1 Derby Battle Views -->
+<div id="hb-overlay" style="display:none; position:fixed; inset:0; z-index:100000; overflow-y:auto; -webkit-overflow-scrolling:touch; background:#04050b; padding: 18px 14px 40px;">
+<div class="hb-bg hb-fixed"><i class="hb-blob b1"></i><i class="hb-blob b2"></i><i class="hb-rays"></i><i class="hb-stars"></i><i class="hb-stars s2"></i><i class="hb-gold"></i></div>
+<div style="max-width:430px; margin:0 auto;">
+<button onclick="hbCloseOverlay()" aria-label="إغلاق" style="position:sticky; top:0; float:left; z-index:2; width:40px; height:40px; border-radius:50%; border:1px solid rgba(212,175,55,.6); background:rgba(8,10,22,.85); color:#f6dc95; font-size:1.2rem; cursor:pointer;">✕</button>
+<div class="hb-hero">
+                <span class="hb-crown"><svg viewBox="0 0 64 40" width="52" height="33" aria-hidden="true"><defs><linearGradient id="hbgh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset="0.5" stop-color="#f5c64f"/><stop offset="1" stop-color="#b8860b"/></linearGradient></defs><path d="M4 34 L8 10 L22 24 L32 4 L42 24 L56 10 L60 34 Z" fill="url(#hbgh)" stroke="#7a5a10" stroke-width="1.5" stroke-linejoin="round"/><rect x="4" y="34" width="56" height="5" rx="2" fill="url(#hbgh)" stroke="#7a5a10" stroke-width="1.5"/><circle cx="8" cy="10" r="3" fill="#fff3c4"/><circle cx="32" cy="4" r="3.2" fill="#fff3c4"/><circle cx="56" cy="10" r="3" fill="#fff3c4"/></svg></span>
+                <div class="hb-title">لوحة الشرف</div>
+                <div class="hb-orn"><i></i>✦<i></i></div>
+            </div>
+            <div class="hb-wall"><div class="hb-grid" id="hb-ov-grid"><div class="hb-empty">جاري التحميل...</div></div></div>
+            <div class="hb-thanks">
+                <span class="hb-qmark">&ldquo;</span>
+                <div class="hb-thanks-text">وراء كل معلومة اتشاركت، وكل سؤال اترفع، كان فيه شخص بذل من وقته وجهده علشان غيره يستفيد. شكرًا لكل الأدمنز على مجهودهم ووقتهم في رفع الأسئلة والمحتوى العلمي، ومساهمتهم في إفادة زملائهم وإثراء التطبيق، مجهودكم محل تقدير</div>
+            </div>
+        
+<button onclick="hbCloseOverlay()" style="display:block; width:100%; margin-top:14px; padding:13px; border-radius:14px; border:1px solid #d4af37; background:linear-gradient(135deg,#f5c64f,#b8860b); color:#1a1204; font-weight:900; font-size:1rem; font-family:inherit; cursor:pointer;">خلصانة</button>
+</div>
+</div>
+
+<!-- لوحة الشرف (Honor Board) -->
+        <div id="view-honor-board" class="view-section">
+            <div class="hb-bg"><i class="hb-blob b1"></i><i class="hb-blob b2"></i><i class="hb-rays"></i><i class="hb-stars"></i><i class="hb-stars s2"></i><i class="hb-gold"></i></div>
+            <div class="hb-hero">
+                <span class="hb-crown"><svg viewBox="0 0 64 40" width="52" height="33" aria-hidden="true"><defs><linearGradient id="hbgh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset="0.5" stop-color="#f5c64f"/><stop offset="1" stop-color="#b8860b"/></linearGradient></defs><path d="M4 34 L8 10 L22 24 L32 4 L42 24 L56 10 L60 34 Z" fill="url(#hbgh)" stroke="#7a5a10" stroke-width="1.5" stroke-linejoin="round"/><rect x="4" y="34" width="56" height="5" rx="2" fill="url(#hbgh)" stroke="#7a5a10" stroke-width="1.5"/><circle cx="8" cy="10" r="3" fill="#fff3c4"/><circle cx="32" cy="4" r="3.2" fill="#fff3c4"/><circle cx="56" cy="10" r="3" fill="#fff3c4"/></svg></span>
+                <div class="hb-title">لوحة الشرف</div>
+                <div class="hb-orn"><i></i>✦<i></i></div>
+            </div>
+            <div class="hb-wall"><div class="hb-grid" id="hb-grid"><div class="hb-empty">جاري التحميل...</div></div></div>
+            <div class="hb-thanks">
+                <span class="hb-qmark">&ldquo;</span>
+                <div class="hb-thanks-text">وراء كل معلومة اتشاركت، وكل سؤال اترفع، كان فيه شخص بذل من وقته وجهده علشان غيره يستفيد. شكرًا لكل الأدمنز على مجهودهم ووقتهم في رفع الأسئلة والمحتوى العلمي، ومساهمتهم في إفادة زملائهم وإثراء التطبيق، مجهودكم محل تقدير</div>
+            </div>
+        </div>
+
+                <!-- 1v1 Derby Battle Views -->
         <div id="view-battle-lobby" class="view-section">
             <div class="auth-card" style="text-align: center; padding: 25px 20px;">
                 <div style="font-size: 2.5rem; margin-bottom: 8px;">⚔️</div>
@@ -1779,6 +1816,7 @@
                 <button class="auth-tab-btn" id="tab-admin-academy" onclick="switchAdminTab('academy')">أكاديمية الجودة 💼</button>
                 <button class="auth-tab-btn" id="tab-admin-science" onclick="switchAdminTab('science')">المحتوى العلمي 📚</button>
 <button class="auth-tab-btn" id="tab-admin-exam-stats" onclick="switchAdminTab('exam-stats')">📝 إحصائيات الاختبارات</button>
+<button class="auth-tab-btn" id="tab-admin-honor" onclick="switchAdminTab('honor')">لوحة الشرف 👑</button>
 <button class="auth-tab-btn" id="tab-admin-roles" onclick="switchAdminTab('roles')">إدارة الصلاحيات 🛡️</button>
 <button class="auth-tab-btn" id="tab-admin-dc" onclick="switchAdminTab('dc'); openAdminDailyChallengeManager();">التحدي اليومي ⚡</button>
 <button class="auth-tab-btn" id="tab-admin-champions" onclick="switchAdminTab('champions'); openAdminChampionsManager();">دوري الأبطال 🏆</button>
@@ -1919,6 +1957,16 @@
 </div>
 
 <!-- تبويب إدارة الصلاحيات (للمطور فقط) -->
+<div id="admin-section-honor" style="display: none;">
+    <div class="auth-card" style="padding: 18px; margin-bottom: 20px; border-color: var(--accent-gold);">
+        <h3 style="color: var(--accent-gold); text-align: center; margin-bottom: 8px;">لوحة الشرف 👑</h3>
+        <p style="font-size: 0.8rem; color: var(--text-sub); text-align: center; margin-bottom: 15px;">اكتب رقم هاتف الطالب أو الـ ID بتاعه لإضافته للوحة الشرف</p>
+        <div class="form-group"><input type="text" id="adm-honor-id" class="form-input" placeholder="رقم الهاتف أو ID الطالب" style="text-align: center; font-weight: 900;"></div>
+        <button class="admin-action-btn" style="width: 100%; padding: 10px;" onclick="adminAddHonor()">إضافة للوحة الشرف ➕</button>
+    </div>
+    <div id="adm-honor-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
+</div>
+
 <div id="admin-section-roles" style="display: none;">
     <div class="auth-card" style="padding: 18px; margin-bottom: 20px; border-color: var(--accent-highlight);">
         <h3 style="color: var(--accent-highlight); text-align: center; margin-bottom: 8px;">إدارة المساعدين 🛡️</h3>
@@ -2506,6 +2554,17 @@
                     <div style="text-align: right;">
                         <h4 style="color: var(--accent-gold); font-size: 1rem; margin-bottom: 2px;">قاعة المشاهير والأساطير <span id="fame-status-badge" style="font-size: 0.65rem; background: rgba(239, 68, 68, 0.2); color: #ef4444; padding: 2px 6px; border-radius: 6px; display: none;">قريباً ⏳</span></h4>
                         <p style="font-size: 0.75rem; color: var(--text-sub); margin: 0;">الطلاب الذين حققوا أعلى الإنجازات في التطبيق</p>
+                    </div>
+                </div>
+                <div style="color: var(--accent-gold); font-size: 1.4rem; font-weight: bold;">←</div>
+            </div>
+
+            <div class="fame-banner-btn" onclick="openHonorBoard()" style="background: linear-gradient(135deg, rgba(27,33,70,.9) 0%, rgba(8,10,22,.95) 100%); border-color: #d4af37;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span style="display:inline-flex; width: 34px;"><svg viewBox="0 0 64 40" width="34" height="22" aria-hidden="true"><defs><linearGradient id="hbgb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset="0.5" stop-color="#f5c64f"/><stop offset="1" stop-color="#b8860b"/></linearGradient></defs><path d="M4 34 L8 10 L22 24 L32 4 L42 24 L56 10 L60 34 Z" fill="url(#hbgb)" stroke="#7a5a10" stroke-width="1.5" stroke-linejoin="round"/><rect x="4" y="34" width="56" height="5" rx="2" fill="url(#hbgb)" stroke="#7a5a10" stroke-width="1.5"/><circle cx="8" cy="10" r="3" fill="#fff3c4"/><circle cx="32" cy="4" r="3.2" fill="#fff3c4"/><circle cx="56" cy="10" r="3" fill="#fff3c4"/></svg></span>
+                    <div style="text-align: right;">
+                        <h4 style="color: var(--accent-gold); font-size: 1rem; margin-bottom: 2px;">لوحة الشرف <span style="font-size: 0.65rem; background: rgba(245,158,11,0.2); color: var(--accent-gold); padding: 2px 6px; border-radius: 6px;">جديد</span></h4>
+                        <p style="font-size: 0.75rem; color: var(--text-sub); margin: 0;">تقدير للأدمنز اللي رفعوا الأسئلة والمحتوى العلمي</p>
                     </div>
                 </div>
                 <div style="color: var(--accent-gold); font-size: 1.4rem; font-weight: bold;">←</div>
