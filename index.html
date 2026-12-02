@@ -586,19 +586,6 @@
     </div>
 </div>
 
-<!-- واجهة أرشيف الاقتباسات والمعلومات (شاشة مستقلة) -->
-<div id="view-quotes-archive" class="view-section">
-    <div class="auth-card" style="text-align: center; padding: 20px 14px; margin-bottom: 16px; border-color: var(--accent-gold);">
-        <span style="font-size: 2.2rem; display: block; margin-bottom: 6px;">📚</span>
-        <h3 style="color: var(--accent-gold); margin-bottom: 4px;">أرشيف المعلومات والاقتباسات</h3>
-        <p style="font-size: 0.82rem; color: var(--text-sub); margin: 0;">جميع الحكم والفوائد المحفوظة بالتطبيق</p>
-    </div>
-
-    <div class="section-label">📋 جميع العناصر المحفوظة</div>
-    <div id="archive-quotes-list" style="display: flex; flex-direction: column; gap: 10px;">
-        <!-- يتم حقن الكروت هنا -->
-    </div>
-</div>
         
         <!-- المستوى الأول: الواجهة الرئيسية -->
         <div id="view-home" class="view-section active">
@@ -724,33 +711,6 @@
     </div>
 </div>
 
-              <!-- كارت الاقتباسات (إطار وبادج ثابتان + محتوى منزلق باللمس) -->
-<div class="dynamic-quote-card" id="dynamic-quote-card">
-    <div class="quote-top-row">
-        <!-- التصنيف والأيقونة يميناً (يتم تحديثهما مع تمرير الكلام) -->
-        <div class="quote-tag-badge" onclick="openAllQuotesArchiveView()">
-            <span class="tag-icon" id="quote-card-icon">🌱</span>
-            <span id="quote-card-cat">عبرة وحكمة</span>
-        </div>
-        <!-- أزرار النسخ والمشاركة يساراً -->
-        <div class="quote-actions-icons">
-            <button class="btn-quote-action" title="مشاركة" onclick="shareCurrentActiveQuote(event)">
-                <i class="ti ti-share"></i>
-            </button>
-            <button class="btn-quote-action" title="نسخ" onclick="copyCurrentActiveQuote(event)">
-                <i class="ti ti-copy"></i>
-            </button>
-        </div>
-    </div>
-
-    <!-- ممر النصوص الداخلي فقط هو القابل للسحب باليد -->
-    <div class="quote-content-carousel-track" id="quote-carousel-track" onscroll="onQuoteTrackScroll()">
-        <!-- سيتم توليد شرائح النصوص فقط هنا ديناميكياً -->
-    </div>
-
-    <!-- نقاط التبديل بالأسفل -->
-    <div class="quote-dots-pagination" id="quote-card-dots"></div>
-</div>
 
 
 <!-- مكان حقن الكروت السفلية -->
@@ -1812,7 +1772,6 @@
                 <button class="auth-tab-btn" id="tab-admin-analytics" onclick="switchAdminTab('analytics')">📊 الإحصائيات</button>
 <button class="auth-tab-btn" id="tab-admin-events" onclick="switchAdminTab('events')">الفعاليات 🌟</button>
 <button class="auth-tab-btn" id="tab-admin-notifs" onclick="switchAdminTab('notifs')">الإشعارات 🔔</button>
-<button class="auth-tab-btn" id="tab-admin-quotes" onclick="switchAdminTab('quotes')"> الاقتباسات📜</button>
                 <button class="auth-tab-btn" id="tab-admin-achievements" onclick="switchAdminTab('achievements')">🎖️ الإنجازات</button>
                 <button class="auth-tab-btn" id="tab-admin-academic" onclick="switchAdminTab('academic')">المنظم الأكاديمي 🎓</button>
                 <button class="auth-tab-btn" id="tab-admin-store" onclick="switchAdminTab('store')">إدارة المتجر 🏷️</button>
@@ -1982,7 +1941,6 @@
             <label style="color: var(--accent-emerald);">الصلاحيات الممنوحة:</label>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; direction: rtl; font-size: 0.85rem; color: var(--text-main); background: var(--bg-primary); padding: 12px; border-radius: 12px; border: 1px solid var(--border-card);" id="adm-roles-checkboxes">
                 <label><input type="checkbox" value="notifs"> الإشعارات 🔔</label>
-                <label><input type="checkbox" value="quotes"> الاقتباسات 📜</label>
                 <label><input type="checkbox" value="quiz"> الكلاسيك 🧠</label>
                 <label><input type="checkbox" value="ehbed-quiz"> اهبد صح 🔢</label>
                 <label><input type="checkbox" value="risk-quiz"> ريسك ⚡</label>
@@ -2002,45 +1960,6 @@
     
     <div class="section-label">المساعدين الحاليين في التطبيق</div>
     <div id="admin-roles-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
-</div>
-
-<!-- تبويب إدارة الاقتباسات والمعلومات -->
-<div id="admin-section-quotes" style="display: none;">
-    <div class="auth-card" style="padding: 18px; margin-bottom: 20px;">
-        <h3 style="color: var(--accent-gold); text-align: center; margin-bottom: 12px;">إضافة نص / معلومة جديدة 📜</h3>
-
-        <div class="form-group">
-            <label>اختر التصنيف</label>
-            <select id="adm-quote-cat-select" class="form-input" style="background: var(--bg-primary);" onchange="toggleCustomQuoteCatInput(this.value)">
-                <option value="معلومة عالسريع">💡 معلومة عالسريع</option>
-                <option value="معلومة عامة">🌍 معلومة عامة</option>
-                <option value="راجع معايا">📝 راجع معايا</option>
-                <option value="اقتباس">💬 اقتباس</option>
-                <option value="عبرة وحكمة">🌱 عبرة وحكمة</option>
-                <option value="custom">➕ كتابة تصنيف جديد من عندي...</option>
-            </select>
-        </div>
-
-        <div class="form-group" id="adm-custom-cat-group" style="display: none;">
-            <label>التصنيف المخصص</label>
-            <input type="text" id="adm-quote-custom-cat" class="form-input" placeholder="اكتب اسم التصنيف الجديد...">
-        </div>
-
-        <div class="form-group">
-            <label>العنوان (اختياري)</label>
-            <input type="text" id="adm-quote-title" class="form-input" placeholder="مثال: آية وعبرة / نصيحة ذهبية...">
-        </div>
-
-        <div class="form-group">
-            <label>النص / العبارة</label>
-            <textarea id="adm-quote-text" class="form-input" rows="4" placeholder="اكتب نص الجملة أو الاقتباس هنا..." style="font-family: inherit; line-height: 1.6;"></textarea>
-        </div>
-
-        <button class="btn-submit" onclick="adminSaveNewQuote()">نشر في الواجهة 🚀</button>
-    </div>
-
-    <div class="section-label">📋 جميع النصوص المحفوظة</div>
-    <div id="admin-quotes-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
 </div>
 
 <!-- تبويب إرسال الإشعارات للأدمن -->
