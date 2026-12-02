@@ -8534,7 +8534,7 @@ async function adminAddHonor() {
         if (s.exists()) { phone = q; u = s.val(); }
     }
     if (!u || !u.name) { showTopToast('مفيش طالب بالبيانات دي. جرّب رقم الهاتف.', 'error'); return; }
-    await db.ref('honor_board/' + phone).set({ name: String(u.name).slice(0, 60), avatar: String(u.avatar || '').slice(0, 20000), addedAt: Date.now() });
+    await db.ref('honor_board/' + phone).set({ name: String(u.name).slice(0, 60), avatar: String(u.avatar || '').slice(0, 100000), addedAt: Date.now() });
     document.getElementById('adm-honor-id').value = '';
     showTopToast('تمت إضافة ' + u.name + ' للوحة الشرف ✅', 'success');
     adminLoadHonorList();
