@@ -12,7 +12,7 @@
     window.buildUnifiedSectionsCardHtml = function (group) {
         return '<div class="unified-card-with-pdf">' + original(group) +
             '<button type="button" onclick="openUnifiedSectionsPdf(event)" ' +
-            'style="display:block;width:100%;box-sizing:border-box;margin:-4px 0 14px;padding:11px 14px;border-radius:14px;' +
+            'style="display:block;width:100%;box-sizing:border-box;margin:8px 0 14px;padding:11px 14px;border-radius:14px;' +
             'border:1.5px solid var(--accent-gold, #f59e0b);background:rgba(245,158,11,0.12);color:var(--accent-gold, #f59e0b);' +
             'font-family:inherit;font-size:0.92rem;font-weight:800;cursor:pointer;">📥 تحميل الـ pdf</button></div>';
     };
