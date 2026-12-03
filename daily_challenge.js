@@ -97,11 +97,44 @@ function dcPrizeText(p) {
     return parts.length ? parts.join(' + ') : '—';
 }
 
-// زر التحدي في الصفحة الرئيسية: يفتح قائمة التحديات (كل تحدٍ في كارت)
+// زر التحدي في الصفحة الرئيسية: يفتح التحدي المباشر نفسه
+// تحدٍ واحد معروف → صفحته مباشرة. أكثر من واحد → شاشة فيها كروت صغيرة تحت بعض، كل كارت يفتح تحديه. مفيش → شاشة "لا يوجد تحدٍ نشط"
 function openDailyChallengeView() {
-    if (typeof openChallengesHub === 'function') { openChallengesHub(); return; }
     if (typeof playClickSound === 'function') playClickSound();
-    navigateTo('view-challenges-hub', 'التحديات والترفيه', 'اختبر معلوماتك ونافس زملائك');
+    // لو بيانات التحديات لسه مجتش بعد تسجيل الدخول: افتح مركز التحديات مؤقتاً
+    if (!dcMetaStarted) {
+        if (typeof openChallengesHub === 'function') { openChallengesHub(); return; }
+        navigateTo('view-challenges-hub', 'التحديات والترفيه', 'اختبر معلوماتك ونافس زملائك');
+        return;
+    }
+    const ids = dcSortedMetaIds();
+    if (ids.length === 1) { dcOpenChallenge(ids[0]); return; }
+    if (ids.length > 1) { dcOpenChallengesListScreen(); return; }
+    dcOpenChallenge('legacy'); // مفيش تحدٍ: شاشة "لا يوجد تحدٍ نشط الآن" وتبويب التحديات السابقة
+}
+
+// فتح شاشة التحدي المباشر في وضع القائمة: كروت صغيرة تحت بعض، كل كارت يفتح صفحة تحديه
+function dcOpenChallengesListScreen() {
+    if (dcOpenListener) { dcOpenListener.ref.off('value', dcOpenListener.fn); dcOpenListener = null; }
+    dcCurrentPath = null;
+    dcCurrentId = null;
+    dcCurrentData = null;
+    dcLastPhase = null;
+    dcStopLoop();
+    navigateTo('view-daily-challenge', 'التحدي المباشر ⚡', 'اختر التحدي وشارك قبل انتهاء الوقت');
+    const live = document.getElementById('dc-tab-live');
+    const arch = document.getElementById('dc-tab-archive');
+    if (live) live.style.display = 'block';
+    if (arch) arch.style.display = 'none';
+    const btns = document.querySelectorAll('#view-daily-challenge .cl-tab-btn');
+    btns.forEach((b, i) => b.classList.toggle('active', i === 0));
+    dcRenderLiveList();
+}
+
+function dcRenderLiveList() {
+    const box = document.getElementById('dc-live-container');
+    if (!box) return;
+    box.innerHTML = '<div class="grid-cards">' + dcSortedMetaIds().map(id => dcChallengeCardHtml(id)).join('') + '</div>';
 }
 
 // فتح تحدٍ واحد محدد
@@ -174,22 +207,16 @@ function dcSortedMetaIds() {
     });
 }
 
-function dcRenderHub() {
-    const box = document.getElementById('dc-hub-cards');
-    if (box) {
-        const ids = dcSortedMetaIds();
-        if (!ids.length) {
-            box.innerHTML = `<div class="app-card" style="border-color: rgba(6, 182, 212, 0.3); cursor: default;"><div class="card-info"><div class="card-icon" style="font-size: 1.6rem;">⚡</div><div class="card-text"><h3 style="color: var(--accent-emerald);">التحدي المباشر</h3><p>لا يوجد تحدٍ مفتوح الآن، ترقّب التحدي القادم</p></div></div></div>`;
-        } else {
-            box.innerHTML = ids.map(id => {
-                const m = dcMeta[id];
-                const st = dcMetaState(m);
-                let badge, clock = '';
-                if (st.phase === 'open') { badge = '🟢 مفتوح الآن'; clock = `ينتهي بعد <span class="dc-hub-clock" data-id="${dcEsc(id)}" data-ph="open" data-t="${st.endMs}">${dcFmtClock(st.endMs - dcNow())}</span>`; }
-                else if (st.phase === 'waiting') { badge = '⏳ لم يبدأ بعد'; clock = `يبدأ بعد <span class="dc-hub-clock" data-id="${dcEsc(id)}" data-ph="waiting" data-t="${st.startMs}">${dcFmtClock(st.startMs - dcNow())}</span>`; }
-                else { badge = '🏁 انتهى'; clock = 'شاهد النتائج'; }
-                const pz = dcHasPrizes(m) ? ` • 🎁 ${dcEsc(dcPrizeText(dcGetPrizes(m)[0]))} للأول` : '';
-                return `<div class="app-card" onclick="dcOpenChallenge('${dcEsc(id)}')" style="border-color: rgba(6, 182, 212, 0.6); background: linear-gradient(135deg, rgba(6, 182, 212, 0.08), transparent);">
+// كارت تحدٍ واحد (يُستخدم في مركز التحديات وفي شاشة قائمة التحديات)
+function dcChallengeCardHtml(id) {
+    const m = dcMeta[id];
+    const st = dcMetaState(m);
+    let badge, clock = '';
+    if (st.phase === 'open') { badge = '🟢 مفتوح الآن'; clock = `ينتهي بعد <span class="dc-hub-clock" data-id="${dcEsc(id)}" data-ph="open" data-t="${st.endMs}">${dcFmtClock(st.endMs - dcNow())}</span>`; }
+    else if (st.phase === 'waiting') { badge = '⏳ لم يبدأ بعد'; clock = `يبدأ بعد <span class="dc-hub-clock" data-id="${dcEsc(id)}" data-ph="waiting" data-t="${st.startMs}">${dcFmtClock(st.startMs - dcNow())}</span>`; }
+    else { badge = '🏁 انتهى'; clock = 'شاهد النتائج'; }
+    const pz = dcHasPrizes(m) ? ` • 🎁 ${dcEsc(dcPrizeText(dcGetPrizes(m)[0]))} للأول` : '';
+    return `<div class="app-card" onclick="dcOpenChallenge('${dcEsc(id)}')" style="border-color: rgba(6, 182, 212, 0.6); background: linear-gradient(135deg, rgba(6, 182, 212, 0.08), transparent);">
     <div class="card-info">
         <div class="card-icon" style="background: rgba(6, 182, 212, 0.15); border-color: var(--accent-emerald); font-size: 1.6rem;">⚡</div>
         <div class="card-text">
@@ -200,7 +227,16 @@ function dcRenderHub() {
     </div>
     <div class="card-arrow" style="color: var(--accent-emerald);">←</div>
 </div>`;
-            }).join('');
+}
+
+function dcRenderHub() {
+    const box = document.getElementById('dc-hub-cards');
+    if (box) {
+        const ids = dcSortedMetaIds();
+        if (!ids.length) {
+            box.innerHTML = `<div class="app-card" onclick="openDailyChallengeView()" style="border-color: rgba(6, 182, 212, 0.3); cursor: pointer;"><div class="card-info"><div class="card-icon" style="font-size: 1.6rem;">⚡</div><div class="card-text"><h3 style="color: var(--accent-emerald);">التحدي المباشر</h3><p>لا يوجد تحدٍ مفتوح الآن، ترقّب التحدي القادم</p></div></div></div>`;
+        } else {
+            box.innerHTML = ids.map(id => dcChallengeCardHtml(id)).join('');
         }
     }
     dcRenderAdminList();
