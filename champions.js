@@ -689,7 +689,7 @@ function handleLiveMatchState(m) {
             clAdvancePending = false;
             // لو أنا جاوبت السؤال ده قبل كده (ريلود) مانسمحش بإجابة تانية
             clHasAnsweredCurrent = ((isP1 ? m.p1AnsQ : m.p2AnsQ) === qKey);
-            renderLiveCLQuestion(qObj, qKey, isGoldenGoal);
+            renderLiveCLQuestion(qObj, qKey, isGoldenGoal, m.qStartTime || 0);
             if (clHasAnsweredCurrent) {
                 document.querySelectorAll('#cl-live-options .quiz-option-btn').forEach(b => { b.disabled = true; });
                 document.getElementById('cl-live-status-msg').innerText = 'تم تسجيل إجابتك، استنى باقي الوقت...';
@@ -712,7 +712,7 @@ function handleLiveMatchState(m) {
     }
 }
 
-function renderLiveCLQuestion(qObj, qKey, isGoldenGoal) {
+function renderLiveCLQuestion(qObj, qKey, isGoldenGoal, qStartTime) {
     if (!qObj) return;
     document.getElementById('cl-live-q-text').innerText = qObj.q;
     document.getElementById('cl-live-status-msg').innerText = '';
@@ -724,14 +724,51 @@ function renderLiveCLQuestion(qObj, qKey, isGoldenGoal) {
         btn.className = 'quiz-option-btn';
         btn.style.textAlign = 'right';
         btn.innerText = optText;
-        btn.onclick = () => submitLiveCLAnswer(idx, qObj.ans, qKey, isGoldenGoal, btn);
+        btn.onclick = () => submitLiveCLAnswer(idx, qObj.ans, qKey, isGoldenGoal, btn, qStartTime);
         optBox.appendChild(btn);
     });
 }
 
-function submitLiveCLAnswer(selectedIdx, correctIdx, qKey, isGoldenGoal, btnEl) {
+// تسجيل توقيت الإجابات في عقدة منفصلة (champions_league_log) — كتابة fire-and-forget بعد نجاح الترانزاكشن، مبتأثرش على الماتش نهائياً
+function clLogAnswer(qKey, isGoldenGoal, selectedIdx, isCorrect, clickedAt, qStartTime) {
+    try {
+        if (!currentUser || !currentUser.phone) return;
+        const msRaw = (typeof clickedAt === 'number' && typeof qStartTime === 'number') ? (clickedAt - qStartTime) : -1;
+        db.ref(`champions_league_log/${clActiveRoundKey}/${clActiveMatchId}/${qKey}/${currentUser.phone}`).set({
+            phone: currentUser.phone,
+            qKey: qKey,
+            golden: !!isGoldenGoal,
+            selectedIdx: selectedIdx,
+            correct: !!isCorrect,
+            ms: Math.max(0, Math.min(20000, msRaw)),
+            msRaw: msRaw,
+            at: firebase.database.ServerValue.TIMESTAMP
+        }).catch(() => {});
+    } catch (e) {}
+}
+
+// تسجيل المحاولات المرفوضة (الوقت خلص / السؤال لسه مابدأش / تعارض) في عقدة منفصلة champions_league_rejects
+function clLogReject(qKey, isGoldenGoal, selectedIdx, reason, clickedAt, qStartTime) {
+    try {
+        if (!currentUser || !currentUser.phone) return;
+        const msRaw = (typeof clickedAt === 'number' && typeof qStartTime === 'number') ? (clickedAt - qStartTime) : -1;
+        db.ref(`champions_league_rejects/${clActiveRoundKey}/${clActiveMatchId}/${qKey}/${currentUser.phone}`).push({
+            phone: currentUser.phone,
+            qKey: qKey,
+            golden: !!isGoldenGoal,
+            selectedIdx: selectedIdx,
+            reason: String(reason || 'unknown'),
+            ms: Math.max(0, Math.min(20000, msRaw)),
+            msRaw: msRaw,
+            at: firebase.database.ServerValue.TIMESTAMP
+        }).catch(() => {});
+    } catch (e) {}
+}
+
+function submitLiveCLAnswer(selectedIdx, correctIdx, qKey, isGoldenGoal, btnEl, qStartTime) {
     if (clHasAnsweredCurrent) return;
     clHasAnsweredCurrent = true;
+    const clickedAt = clNow();
 
     const isCorrect = (selectedIdx === correctIdx);
     const allBtns = document.querySelectorAll('#cl-live-options .quiz-option-btn');
@@ -788,11 +825,13 @@ function submitLiveCLAnswer(selectedIdx, correctIdx, qKey, isGoldenGoal, btnEl) 
             allBtns.forEach(b => { b.disabled = !stillCurrent; });
             if (stillCurrent && btnEl) btnEl.style.borderColor = '';
             const inCountdown = !!(updated && updated.status === 'countdown');
+            clLogReject(qKey, isGoldenGoal, selectedIdx, inCountdown ? 'not_started' : (stillCurrent ? 'conflict' : 'expired'), clickedAt, qStartTime);
             if (clStatusEl) clStatusEl.innerText = inCountdown
                 ? '⏳ استنى العد التنازلي يخلص الأول!'
                 : (stillCurrent ? '⚠️ إجابتك ماتسجلتش، جرّب تاني بسرعة!' : '⏱️ انتهى وقت السؤال قبل ما إجابتك تتسجل.');
             return;
         }
+        clLogAnswer(qKey, isGoldenGoal, selectedIdx, isCorrect, clickedAt, qStartTime);
         // الإجابة اتسجلت فعلاً: دلوقتي بس نكشف الصح والغلط
         allBtns.forEach((b, i) => { if (i === correctIdx) b.style.background = 'rgba(16, 185, 129, 0.25)'; });
         if (isCorrect) {
