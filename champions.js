@@ -47,8 +47,10 @@ function switchCLTab(tabName, btnEl) {
 }
 
 // الاستماع اللحظي لكل بيانات البطولة من Firebase (بدون Refresh)
+let clSyncCallback = null;
 function initChampionsRealtimeSync() {
-    db.ref('champions_league').on('value', snap => {
+    if (clSyncCallback) db.ref('champions_league').off('value', clSyncCallback);
+    clSyncCallback = snap => {
         clTournamentData = snap.exists() ? snap.val() : null;
         renderCLStageBox();
         renderCLBracketTree();
@@ -60,15 +62,17 @@ function initChampionsRealtimeSync() {
                 : 0;
             regCountEl.innerText = `${count} طالب`;
         }
-    });
+    };
+    db.ref('champions_league').on('value', clSyncCallback);
 }
 
 // تحويل تاريخ/وقت الميعاد إلى نص عربي واضح ومقروء
 function formatCLScheduleText(isoOrText) {
     if (!isoOrText) return 'لم يحدد الموعد بعد';
-    const ts = Date.parse(isoOrText);
+    const ts = clParseSchedule(isoOrText);
     if (isNaN(ts)) return isoOrText;
     return new Date(ts).toLocaleString('ar-EG', {
+        timeZone: 'Africa/Cairo',
         weekday: 'short',
         month: 'short',
         day: 'numeric',
@@ -150,8 +154,13 @@ function renderCLStageBox() {
         const isWinner = match.status === 'finished' && match.winnerPhone === currentUser.phone;
 
         const rawSchedule = match.scheduleIso || match.scheduleTime || '';
-        const parsedScheduleMs = rawSchedule ? Date.parse(rawSchedule) : NaN;
-        const isBeforeSchedule = !isNaN(parsedScheduleMs) && Date.now() < parsedScheduleMs;
+        const parsedScheduleMs = rawSchedule ? clParseSchedule(rawSchedule) : NaN;
+        const isBeforeSchedule = !isNaN(parsedScheduleMs) && clNow() < parsedScheduleMs;
+        // افتح الزر تلقائياً في الميعاد من غير ما الطالب يعمل ريفريش
+        clearTimeout(window.clStageTimer);
+        if (isBeforeSchedule && (parsedScheduleMs - clNow()) < 6 * 3600 * 1000) {
+            window.clStageTimer = setTimeout(renderCLStageBox, (parsedScheduleMs - clNow()) + 500);
+        }
         const scheduleLabel = formatCLScheduleText(rawSchedule);
 
         let actionHTML = '';
@@ -367,13 +376,84 @@ function renderCLBracketTree() {
 }
 
 // ================= 3. غرفة الانتظار (10 دقائق) والمباراة المباشرة =================
+// وقت السيرفر (مش وقت تليفون الطالب) + قراءة الميعاد بتوقيت القاهرة
+function clNow() {
+    return (typeof getRealTimeMs === 'function') ? getRealTimeMs() : Date.now();
+}
+
+function clParseSchedule(s) {
+    if (!s) return NaN;
+    let str = String(s).trim();
+    // الميعاد المحفوظ بدون منطقة زمنية (datetime-local) = توقيت القاهرة (UTC+2 في ديسمبر)
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(str)) str += '+02:00';
+    return Date.parse(str);
+}
+
+// رقم السؤال الحالي: 0..9 أسئلة عادية، 10 = سؤال 11 (الهدف الذهبي)، 11+ = أسئلة إضافية لو الاتنين غلطوا
+function clQKey(m) {
+    const q = m.currentQ || 0;
+    return q < 10 ? q : 10 + (m.gRound || 0);
+}
+
+function clSafeQ(q) {
+    return { type: q.type || 'mcq', q: q.q, options: q.options || [], ans: q.ans };
+}
+
+// مجموعة أسئلة إضافية من ماتشات تانية (الأول سؤال الهدف الذهبي للماتشات اللي خلصت، بعدين اللي لسه، بعدين الأسئلة العادية)
+function clBuildExtraPool() {
+    const pool = [];
+    const data = clTournamentData;
+    if (!data || !data.matches) return pool;
+    const cap = data.capacity || 16;
+    const rounds = CL_ROUNDS_META[cap] || CL_ROUNDS_META[16];
+    const finishedG = [], openG = [], finishedN = [], openN = [];
+    rounds.forEach(rKey => {
+        const rM = data.matches[rKey] || {};
+        Object.keys(rM).forEach(mId => {
+            if (rKey === clActiveRoundKey && mId === clActiveMatchId) return;
+            const mm = rM[mId];
+            const qs = mm && Array.isArray(mm.questions) ? mm.questions : null;
+            if (!qs || qs.length < 11) return;
+            const done = mm.status === 'finished';
+            const g = qs[10];
+            if (g && g.q && Array.isArray(g.options) && typeof g.ans === 'number') {
+                (done ? finishedG : openG).push({ key: `${rKey}/${mId}:10`, q: clSafeQ(g) });
+            }
+            for (let i = 0; i < 10; i++) {
+                const n = qs[i];
+                if (n && n.q && Array.isArray(n.options) && typeof n.ans === 'number') {
+                    (done ? finishedN : openN).push({ key: `${rKey}/${mId}:${i}`, q: clSafeQ(n) });
+                }
+            }
+        });
+    });
+    const shuffle = arr => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
+    return shuffle(finishedG).concat(shuffle(openG), shuffle(finishedN), shuffle(openN));
+}
+
+// بداية الجولة الذهبية التالية (سؤال 12 وهكذا). بترجع نفس المباراة بعد التعديل.
+function clStartNextGoldenRound(curr, pool) {
+    const used = Array.isArray(curr.usedExtra) ? curr.usedExtra : [];
+    const next = (pool || []).find(p => used.indexOf(p.key) === -1);
+    if (!next || (curr.gRound || 0) >= 6) {
+        curr.status = 'needs_admin';
+        return curr;
+    }
+    curr.gRound = (curr.gRound || 0) + 1;
+    curr.extraQ = next.q;
+    curr.usedExtra = used.concat([next.key]);
+    curr.qStartTime = clNow();
+    return curr;
+}
+
 function enterCLMatchArena(roundKey, matchId) {
     if (!currentUser || !currentUser.phone) return;
     if (typeof playClickSound === 'function') playClickSound();
 
     clActiveRoundKey = roundKey;
     clActiveMatchId = matchId;
-    clCurrentQIndex = 0;
+    clCurrentQIndex = -1;
+    clHasAnsweredCurrent = false;
 
     navigateTo('view-cl-arena', 'أرض الملعب (مباشر) ⚔️', CL_ROUND_TITLES[roundKey]);
 
@@ -384,22 +464,43 @@ function enterCLMatchArena(roundKey, matchId) {
         const isP1 = m.p1 && m.p1.phone === currentUser.phone;
         const isP2 = m.p2 && m.p2.phone === currentUser.phone;
         if (!isP1 && !isP2) return m;
+        if (!m.p1 || !m.p2) return m;
+
+        // ممنوع الدخول قبل الميعاد (بتوقيت السيرفر) أو لو الأسئلة ناقصة
+        const sMs = clParseSchedule(m.scheduleIso || m.scheduleTime || '');
+        if (!isNaN(sMs) && clNow() < sMs) return m;
+        if (!Array.isArray(m.questions) || m.questions.length < 11) return m;
 
         if (isP1) m.p1Ready = true;
         if (isP2) m.p2Ready = true;
 
+        // لو المباراة شغالة فعلاً: الدخول تاني (ريلود/فصل نت) مايصفرش حاجة
+        if (m.status === 'playing' || m.status === 'needs_admin') return m;
+
         if (m.p1Ready && m.p2Ready) {
             m.status = 'playing';
             m.currentQ = 0;
-            m.qStartTime = Date.now();
+            m.gRound = 0;
+            m.qStartTime = clNow();
             m.p1Score = 0;
             m.p2Score = 0;
+            m.p1AnsQ = -1;
+            m.p2AnsQ = -1;
         } else if (!m.waitStartTime) {
             m.status = 'waiting';
-            m.waitStartTime = Date.now();
+            m.waitStartTime = clNow();
             m.firstArrivedPhone = currentUser.phone;
         }
         return m;
+    }).then(res => {
+        const v = res && res.snapshot ? res.snapshot.val() : null;
+        if (!v) return;
+        const mine = (v.p1 && v.p1.phone === currentUser.phone) ? v.p1Ready : v.p2Ready;
+        if (v.status !== 'finished' && !mine) {
+            if (typeof showTopToast === 'function') showTopToast('المباراة لسه ماتفتحتش أو الأسئلة مش جاهزة. حاول تاني في الميعاد.', 'info');
+            if (clMatchListener) { clMatchListener.off(); clMatchListener = null; }
+            openChampionsLeagueView();
+        }
     });
 
     if (clMatchListener) clMatchListener.off();
@@ -420,6 +521,11 @@ function handleLiveMatchState(m) {
         clearInterval(clQuestionInterval);
         if (clMatchListener) clMatchListener.off();
 
+        // أي لاعب من الاتنين يكمل تصعيد الفائز لو لسه ماتعملش (لو تليفون الفايز فصل)
+        if (!m.promotedDone && m.winnerPhone && clActiveRoundKey && clActiveMatchId) {
+            finishCLMatchAndPromote(clActiveRoundKey, clActiveMatchId, m.winnerPhone, m.winReason || 'normal');
+        }
+
         const iWon = m.winnerPhone === currentUser.phone;
         if (iWon) {
             if (typeof playSuccessSound === 'function') playSuccessSound();
@@ -428,6 +534,13 @@ function handleLiveMatchState(m) {
             showTopToast('انتهت المباراة! حظ أوفر في البطولات القادمة.', 'error');
         }
         openChampionsLeagueView();
+        return;
+    }
+
+    if (m.status === 'needs_admin') {
+        clearInterval(clWaitInterval);
+        clearInterval(clQuestionInterval);
+        showTopToast('⏳ المباراة متعادلة والإدارة هتحسمها حالاً، استنى في الصفحة', 'info');
         return;
     }
 
@@ -440,7 +553,7 @@ function handleLiveMatchState(m) {
 
         clearInterval(clWaitInterval);
         clWaitInterval = setInterval(() => {
-            const elapsed = Date.now() - (m.waitStartTime || Date.now());
+            const elapsed = clNow() - (m.waitStartTime || clNow());
             const remaining = Math.max(0, 600000 - elapsed); // 10 دقائق = 600,000 مللي ثانية
             const mins = String(Math.floor(remaining / 60000)).padStart(2, '0');
             const secs = String(Math.floor((remaining % 60000) / 1000)).padStart(2, '0');
@@ -473,9 +586,11 @@ function handleLiveMatchState(m) {
         document.getElementById('cl-live-p2-score').innerText = isP1 ? (m.p2Score || 0) : (m.p1Score || 0);
 
         const qIdx = m.currentQ || 0;
+        const gRound = m.gRound || 0;
+        const qKey = clQKey(m);
         const questions = m.questions || [];
 
-        if (qIdx === 10 && m.p1Score !== m.p2Score) {
+        if (qIdx === 10 && gRound === 0 && m.p1Score !== m.p2Score) {
             const winner = m.p1Score > m.p2Score ? m.p1.phone : m.p2.phone;
             finishCLMatchAndPromote(clActiveRoundKey, clActiveMatchId, winner, 'normal');
             return;
@@ -483,30 +598,40 @@ function handleLiveMatchState(m) {
 
         const isGoldenGoal = (qIdx >= 10);
         document.getElementById('cl-golden-goal-banner').style.display = isGoldenGoal ? 'block' : 'none';
-        document.getElementById('cl-live-q-badge').innerText = isGoldenGoal ? '⚡ الهدف الذهبي' : `سؤال ${qIdx + 1} / 10`;
+        document.getElementById('cl-live-q-badge').innerText = isGoldenGoal
+            ? (gRound === 0 ? '⚡ الهدف الذهبي' : `⚡ الهدف الذهبي - سؤال إضافي ${gRound}`)
+            : `سؤال ${qIdx + 1} / 10`;
 
-        if (clCurrentQIndex !== qIdx || document.getElementById('cl-live-options').innerHTML === '') {
-            clCurrentQIndex = qIdx;
-            clHasAnsweredCurrent = false;
-            renderLiveCLQuestion(questions[qIdx], qIdx, isGoldenGoal);
+        const qObj = !isGoldenGoal ? questions[qIdx] : (gRound === 0 ? questions[10] : m.extraQ);
+
+        if (clCurrentQIndex !== qKey || document.getElementById('cl-live-options').innerHTML === '') {
+            clCurrentQIndex = qKey;
+            // لو أنا جاوبت السؤال ده قبل كده (ريلود) مانسمحش بإجابة تانية
+            clHasAnsweredCurrent = ((isP1 ? m.p1AnsQ : m.p2AnsQ) === qKey);
+            renderLiveCLQuestion(qObj, qKey, isGoldenGoal);
+            if (clHasAnsweredCurrent) {
+                document.querySelectorAll('#cl-live-options .quiz-option-btn').forEach(b => { b.disabled = true; });
+                document.getElementById('cl-live-status-msg').innerText = 'تم تسجيل إجابتك، استنى باقي الوقت...';
+            }
         }
 
         clearInterval(clQuestionInterval);
         clQuestionInterval = setInterval(() => {
-            const qElapsed = Date.now() - (m.qStartTime || Date.now());
-            const qRem = Math.max(0, 15 - Math.floor(qElapsed / 1000));
+            const qElapsedSec = (clNow() - (m.qStartTime || clNow())) / 1000;
+            const qRem = Math.max(0, 15 - Math.floor(qElapsedSec));
             const qTimerEl = document.getElementById('cl-live-q-timer');
             if (qTimerEl) qTimerEl.innerText = `${qRem}s`;
 
-            if (qRem <= 0 && isP1) {
+            // أي لاعب يقدر يحرك السؤال (اللاعب 2 بعد ثانيتين زيادة عشان مايتكررش الطلب). التحريك آمن لو الاتنين طلبوه.
+            if (qElapsedSec >= (isP1 ? 15 : 17)) {
                 clearInterval(clQuestionInterval);
-                advanceCLToNextQuestion(m, qIdx, isGoldenGoal);
+                clAdvanceQuestion(qKey);
             }
         }, 500);
     }
 }
 
-function renderLiveCLQuestion(qObj, qIdx, isGoldenGoal) {
+function renderLiveCLQuestion(qObj, qKey, isGoldenGoal) {
     if (!qObj) return;
     document.getElementById('cl-live-q-text').innerText = qObj.q;
     document.getElementById('cl-live-status-msg').innerText = '';
@@ -518,12 +643,12 @@ function renderLiveCLQuestion(qObj, qIdx, isGoldenGoal) {
         btn.className = 'quiz-option-btn';
         btn.style.textAlign = 'right';
         btn.innerText = optText;
-        btn.onclick = () => submitLiveCLAnswer(idx, qObj.ans, qIdx, isGoldenGoal, btn);
+        btn.onclick = () => submitLiveCLAnswer(idx, qObj.ans, qKey, isGoldenGoal, btn);
         optBox.appendChild(btn);
     });
 }
 
-function submitLiveCLAnswer(selectedIdx, correctIdx, qIdx, isGoldenGoal, btnEl) {
+function submitLiveCLAnswer(selectedIdx, correctIdx, qKey, isGoldenGoal, btnEl) {
     if (clHasAnsweredCurrent) return;
     clHasAnsweredCurrent = true;
 
@@ -537,17 +662,20 @@ function submitLiveCLAnswer(selectedIdx, correctIdx, qIdx, isGoldenGoal, btnEl) 
     if (isCorrect) {
         if (typeof playSuccessSound === 'function') playSuccessSound();
         btnEl.style.borderColor = '#10b981';
-        document.getElementById('cl-live-status-msg').innerText = '✅ إجابة صحيحة! في انتظار باقي ثواني الجولة...';
+        document.getElementById('cl-live-status-msg').innerText = isGoldenGoal ? '✅ إجابة صحيحة!' : '✅ إجابة صحيحة! في انتظار باقي ثواني الجولة...';
     } else {
         btnEl.style.background = 'rgba(239, 68, 68, 0.25)';
         btnEl.style.borderColor = '#ef4444';
         document.getElementById('cl-live-status-msg').innerText = '❌ إجابة خاطئة!';
     }
 
+    const pool = isGoldenGoal ? clBuildExtraPool() : null;
     const matchRef = db.ref(`champions_league/matches/${clActiveRoundKey}/${clActiveMatchId}`);
     matchRef.transaction(m => {
-        if (!m || m.status !== 'playing' || (m.currentQ || 0) !== qIdx) return m;
+        if (!m || m.status !== 'playing' || clQKey(m) !== qKey) return m;
         const isP1 = m.p1.phone === currentUser.phone;
+        // إجابة واحدة بس لكل سؤال
+        if ((isP1 ? m.p1AnsQ : m.p2AnsQ) === qKey) return m;
 
         if (isCorrect) {
             if (isP1) m.p1Score = (m.p1Score || 0) + 1;
@@ -561,51 +689,66 @@ function submitLiveCLAnswer(selectedIdx, correctIdx, qIdx, isGoldenGoal, btnEl) 
             }
         }
 
-        if (isP1) m.p1AnsQ = qIdx;
-        else m.p2AnsQ = qIdx;
+        if (isP1) m.p1AnsQ = qKey;
+        else m.p2AnsQ = qKey;
 
-        if (m.p1AnsQ === qIdx && m.p2AnsQ === qIdx && !isGoldenGoal) {
-            m.currentQ = qIdx + 1;
-            m.qStartTime = Date.now();
+        if (m.p1AnsQ === qKey && m.p2AnsQ === qKey) {
+            if (!isGoldenGoal) {
+                m.currentQ = (m.currentQ || 0) + 1;
+                if (m.currentQ === 10) m.gRound = 0;
+                m.qStartTime = clNow();
+            } else {
+                // الاتنين غلطوا في السؤال الذهبي: سؤال جديد من ماتش تاني
+                return clStartNextGoldenRound(m, pool);
+            }
         }
         return m;
     }).then(res => {
-        const updated = res.snapshot.val();
-        if (updated && updated.status === 'finished' && updated.winnerPhone === currentUser.phone) {
+        const updated = res && res.snapshot ? res.snapshot.val() : null;
+        if (updated && updated.status === 'finished' && updated.winnerPhone === currentUser.phone && !updated.promotedDone) {
             finishCLMatchAndPromote(clActiveRoundKey, clActiveMatchId, currentUser.phone, 'golden_goal');
         }
     });
 }
 
-function advanceCLToNextQuestion(m, qIdx, isGoldenGoal) {
+// تحريك السؤال لما الوقت يخلص (أي لاعب). لو السؤال اتحرك بالفعل مفيش أي تأثير.
+function clAdvanceQuestion(qKey) {
+    const pool = clBuildExtraPool();
     const matchRef = db.ref(`champions_league/matches/${clActiveRoundKey}/${clActiveMatchId}`);
     matchRef.transaction(curr => {
-        if (!curr || curr.status !== 'playing' || (curr.currentQ || 0) !== qIdx) return curr;
-        curr.currentQ = isGoldenGoal ? qIdx : qIdx + 1;
-        curr.qStartTime = Date.now();
-        return curr;
+        if (!curr || curr.status !== 'playing' || clQKey(curr) !== qKey) return curr;
+        if ((curr.currentQ || 0) < 10) {
+            curr.currentQ = (curr.currentQ || 0) + 1;
+            if (curr.currentQ === 10) curr.gRound = 0;
+            curr.qStartTime = clNow();
+            return curr;
+        }
+        return clStartNextGoldenRound(curr, pool);
     });
 }
 
 // ================= 4. حسم المباراة وتصعيد الفائز تلقائياً في الشجرة =================
 function finishCLMatchAndPromote(roundKey, matchId, winnerPhone, reason) {
     const matchRef = db.ref(`champions_league/matches/${roundKey}/${matchId}`);
-    matchRef.once('value').then(snap => {
-        if (!snap.exists()) return;
-        const m = snap.val();
-        if (m.promotedDone) return;
-
+    // الحسم بـ transaction عشان مايحصلش حسم مرتين، والانسحاب مايتنفذش لو الخصم دخل في نفس اللحظة
+    matchRef.transaction(m => {
+        if (!m) return m;
+        if (m.promotedDone) return; // اتحسمت قبل كده
+        if (reason === 'forfeit' && m.status !== 'waiting') return;
+        const w = (m.p1 && m.p1.phone === winnerPhone) ? m.p1 : ((m.p2 && m.p2.phone === winnerPhone) ? m.p2 : null);
+        if (!w) return;
+        m.status = 'finished';
+        m.winnerPhone = winnerPhone;
+        m.winReason = reason || 'normal';
+        m.promotedDone = true;
+        return m;
+    }).then(res => {
+        if (!res || !res.committed) return;
+        const m = res.snapshot.val();
         const winnerObj = (m.p1 && m.p1.phone === winnerPhone) ? m.p1 : m.p2;
         if (!winnerObj) return;
 
-        matchRef.update({
-            status: 'finished',
-            winnerPhone: winnerPhone,
-            winReason: reason || 'normal',
-            promotedDone: true
-        });
-
-        const cap = clTournamentData.capacity || 16;
+        const cap = (clTournamentData && clTournamentData.capacity) || 16;
         const rounds = CL_ROUNDS_META[cap] || CL_ROUNDS_META[16];
         const rIdx = rounds.indexOf(roundKey);
 
