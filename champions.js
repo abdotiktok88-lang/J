@@ -10,6 +10,10 @@ let clQuestionInterval = null;
 let clCurrentQIndex = 0;
 let clHasAnsweredCurrent = false;
 let clMatchListener = null;
+let clCountdownInterval = null;
+let clAdvancePending = false;
+// مدة العد التنازلي قبل أول سؤال (مللي ثانية)
+const CL_COUNTDOWN_MS = 5000;
 
 // أسماء الأدوار حسب السعة
 const CL_ROUNDS_META = {
@@ -477,11 +481,23 @@ function enterCLMatchArena(roundKey, matchId) {
         // لو المباراة شغالة فعلاً: الدخول تاني (ريلود/فصل نت) مايصفرش حاجة
         if (m.status === 'playing' || m.status === 'needs_admin') return m;
 
+        // إحنا في العد التنازلي: ممنوع نصفر أي حاجة. لو الوقت خلص نبدأ فوراً (إنقاذ لو الاتنين قفلوا الشاشة)
+        if (m.status === 'countdown') {
+            const st = m.startAt || clNow();
+            if (clNow() >= st) {
+                m.status = 'playing';
+                if (!m.qStartTime || m.qStartTime < st) m.qStartTime = st;
+            }
+            return m;
+        }
+
         if (m.p1Ready && m.p2Ready) {
-            m.status = 'playing';
+            // عد تنازلي 5 ثواني قبل أول سؤال (وقت السيرفر). qStartTime = نهاية العد عشان الـ 15 ثانية تبدأ صح
+            m.status = 'countdown';
+            m.startAt = clNow() + CL_COUNTDOWN_MS;
             m.currentQ = 0;
             m.gRound = 0;
-            m.qStartTime = clNow();
+            m.qStartTime = m.startAt;
             m.p1Score = 0;
             m.p2Score = 0;
             m.p1AnsQ = -1;
@@ -519,6 +535,9 @@ function handleLiveMatchState(m) {
     if (m.status === 'finished') {
         clearInterval(clWaitInterval);
         clearInterval(clQuestionInterval);
+        clearInterval(clCountdownInterval);
+        const cdBoxF = document.getElementById('cl-countdown-box');
+        if (cdBoxF) cdBoxF.style.display = 'none';
         if (clMatchListener) clMatchListener.off();
 
         // أي لاعب من الاتنين يكمل تصعيد الفائز لو لسه ماتعملش (لو تليفون الفايز فصل)
@@ -540,11 +559,15 @@ function handleLiveMatchState(m) {
     if (m.status === 'needs_admin') {
         clearInterval(clWaitInterval);
         clearInterval(clQuestionInterval);
+        clearInterval(clCountdownInterval);
         showTopToast('⏳ المباراة متعادلة والإدارة هتحسمها حالاً، استنى في الصفحة', 'info');
         return;
     }
 
     if (m.status === 'waiting') {
+        clearInterval(clCountdownInterval);
+        const cdBoxW = document.getElementById('cl-countdown-box');
+        if (cdBoxW) cdBoxW.style.display = 'none';
         waitBox.style.display = 'block';
         playBox.style.display = 'none';
 
@@ -568,8 +591,65 @@ function handleLiveMatchState(m) {
         return;
     }
 
+    if (m.status === 'countdown') {
+        clearInterval(clWaitInterval);
+        clearInterval(clQuestionInterval);
+        waitBox.style.display = 'none';
+        playBox.style.display = 'block';
+
+        const isP1c = m.p1 && m.p1.phone === currentUser.phone;
+        const meC = isP1c ? m.p1 : m.p2;
+        const oppC = isP1c ? m.p2 : m.p1;
+        if (meC) {
+            document.getElementById('cl-live-p1-img').src = meC.avatar || '';
+            document.getElementById('cl-live-p1-name').innerText = meC.name;
+            document.getElementById('cl-live-p1-score').innerText = isP1c ? (m.p1Score || 0) : (m.p2Score || 0);
+        }
+        if (oppC) {
+            document.getElementById('cl-live-p2-img').src = oppC.avatar || '';
+            document.getElementById('cl-live-p2-name').innerText = oppC.name;
+            document.getElementById('cl-live-p2-score').innerText = isP1c ? (m.p2Score || 0) : (m.p1Score || 0);
+        }
+
+        // إخفاء السؤال والخيارات لغاية ما العد يخلص
+        clCurrentQIndex = -1;
+        clHasAnsweredCurrent = false;
+        clAdvancePending = false;
+        const cdBadge = document.getElementById('cl-live-q-badge');
+        if (cdBadge) cdBadge.innerText = 'استعد...';
+        const cdQText = document.getElementById('cl-live-q-text');
+        if (cdQText) cdQText.innerText = '';
+        const cdOpts = document.getElementById('cl-live-options');
+        if (cdOpts) cdOpts.innerHTML = '';
+        const cdGg = document.getElementById('cl-golden-goal-banner');
+        if (cdGg) cdGg.style.display = 'none';
+        const cdTimer = document.getElementById('cl-live-q-timer');
+        if (cdTimer) cdTimer.innerText = '15s';
+        const cdBox = document.getElementById('cl-countdown-box');
+        if (cdBox) cdBox.style.display = 'flex';
+
+        clearInterval(clCountdownInterval);
+        const cdStartAt = m.startAt || clNow();
+        const cdTick = () => {
+            const cdRemaining = cdStartAt - clNow();
+            const cdNum = document.getElementById('cl-countdown-num');
+            if (cdNum) cdNum.innerText = cdRemaining > 0 ? String(Math.min(5, Math.ceil(cdRemaining / 1000))) : 'يلا!';
+            if (cdRemaining <= 0) {
+                clearInterval(clCountdownInterval);
+                clCountdownInterval = null;
+                clStartMatchAfterCountdown(clActiveRoundKey, clActiveMatchId);
+            }
+        };
+        cdTick();
+        clCountdownInterval = setInterval(cdTick, 200);
+        return;
+    }
+
     if (m.status === 'playing') {
         clearInterval(clWaitInterval);
+        clearInterval(clCountdownInterval);
+        const cdBoxHide = document.getElementById('cl-countdown-box');
+        if (cdBoxHide) cdBoxHide.style.display = 'none';
         waitBox.style.display = 'none';
         playBox.style.display = 'block';
 
@@ -606,6 +686,7 @@ function handleLiveMatchState(m) {
 
         if (clCurrentQIndex !== qKey || document.getElementById('cl-live-options').innerHTML === '') {
             clCurrentQIndex = qKey;
+            clAdvancePending = false;
             // لو أنا جاوبت السؤال ده قبل كده (ريلود) مانسمحش بإجابة تانية
             clHasAnsweredCurrent = ((isP1 ? m.p1AnsQ : m.p2AnsQ) === qKey);
             renderLiveCLQuestion(qObj, qKey, isGoldenGoal);
@@ -618,13 +699,13 @@ function handleLiveMatchState(m) {
         clearInterval(clQuestionInterval);
         clQuestionInterval = setInterval(() => {
             const qElapsedSec = (clNow() - (m.qStartTime || clNow())) / 1000;
-            const qRem = Math.max(0, 15 - Math.floor(qElapsedSec));
+            const qRem = Math.min(15, Math.max(0, 15 - Math.floor(qElapsedSec)));
             const qTimerEl = document.getElementById('cl-live-q-timer');
             if (qTimerEl) qTimerEl.innerText = `${qRem}s`;
 
-            // أي لاعب يقدر يحرك السؤال (اللاعب 2 بعد ثانيتين زيادة عشان مايتكررش الطلب). التحريك آمن لو الاتنين طلبوه.
-            if (qElapsedSec >= (isP1 ? 15 : 17)) {
-                clearInterval(clQuestionInterval);
+            // أي لاعب يقدر يحرك السؤال بعد 15 ثانية (التحريك آمن لو الاتنين طلبوه). لو ماحصلش بنعيد المحاولة
+            if (qElapsedSec >= 15 && !clAdvancePending) {
+                clAdvancePending = true;
                 clAdvanceQuestion(qKey);
             }
         }, 500);
@@ -654,25 +735,18 @@ function submitLiveCLAnswer(selectedIdx, correctIdx, qKey, isGoldenGoal, btnEl) 
 
     const isCorrect = (selectedIdx === correctIdx);
     const allBtns = document.querySelectorAll('#cl-live-options .quiz-option-btn');
-    allBtns.forEach((b, i) => {
-        b.disabled = true;
-        if (i === correctIdx) b.style.background = 'rgba(16, 185, 129, 0.25)';
-    });
-
-    if (isCorrect) {
-        if (typeof playSuccessSound === 'function') playSuccessSound();
-        btnEl.style.borderColor = '#10b981';
-        document.getElementById('cl-live-status-msg').innerText = isGoldenGoal ? '✅ إجابة صحيحة!' : '✅ إجابة صحيحة! في انتظار باقي ثواني الجولة...';
-    } else {
-        btnEl.style.background = 'rgba(239, 68, 68, 0.25)';
-        btnEl.style.borderColor = '#ef4444';
-        document.getElementById('cl-live-status-msg').innerText = '❌ إجابة خاطئة!';
-    }
+    allBtns.forEach(b => { b.disabled = true; });
+    // مش بنكشف الإجابة الصح غير بعد ما الإجابة تتسجل فعلاً في الداتابيز
+    if (btnEl) btnEl.style.borderColor = '#60a5fa';
+    const clStatusEl = document.getElementById('cl-live-status-msg');
+    if (clStatusEl) clStatusEl.innerText = '⏳ جاري تسجيل إجابتك...';
 
     const pool = isGoldenGoal ? clBuildExtraPool() : null;
     const matchRef = db.ref(`champions_league/matches/${clActiveRoundKey}/${clActiveMatchId}`);
     matchRef.transaction(m => {
         if (!m || m.status !== 'playing' || clQKey(m) !== qKey) return m;
+        // ممنوع الإجابة قبل ما السؤال يبدأ (وقت بداية السؤال في المستقبل = لسه في العد التنازلي)
+        if (clNow() < (m.qStartTime || 0)) return m;
         const isP1 = m.p1.phone === currentUser.phone;
         // إجابة واحدة بس لكل سؤال
         if ((isP1 ? m.p1AnsQ : m.p2AnsQ) === qKey) return m;
@@ -705,6 +779,30 @@ function submitLiveCLAnswer(selectedIdx, correctIdx, qKey, isGoldenGoal, btnEl) 
         return m;
     }).then(res => {
         const updated = res && res.snapshot ? res.snapshot.val() : null;
+        const iAmP1 = !!(updated && updated.p1 && updated.p1.phone === currentUser.phone);
+        const recorded = !!(updated && ((iAmP1 ? updated.p1AnsQ : updated.p2AnsQ) === qKey));
+        if (!recorded) {
+            // الإجابة ماتسجلتش (الوقت خلص / السؤال اتغير / المباراة خلصت) — بنقول للاعب بصراحة
+            const stillCurrent = !!(updated && updated.status === 'playing' && clQKey(updated) === qKey && clNow() >= (updated.qStartTime || 0));
+            clHasAnsweredCurrent = !stillCurrent;
+            allBtns.forEach(b => { b.disabled = !stillCurrent; });
+            if (stillCurrent && btnEl) btnEl.style.borderColor = '';
+            const inCountdown = !!(updated && updated.status === 'countdown');
+            if (clStatusEl) clStatusEl.innerText = inCountdown
+                ? '⏳ استنى العد التنازلي يخلص الأول!'
+                : (stillCurrent ? '⚠️ إجابتك ماتسجلتش، جرّب تاني بسرعة!' : '⏱️ انتهى وقت السؤال قبل ما إجابتك تتسجل.');
+            return;
+        }
+        // الإجابة اتسجلت فعلاً: دلوقتي بس نكشف الصح والغلط
+        allBtns.forEach((b, i) => { if (i === correctIdx) b.style.background = 'rgba(16, 185, 129, 0.25)'; });
+        if (isCorrect) {
+            if (typeof playSuccessSound === 'function') playSuccessSound();
+            if (btnEl) btnEl.style.borderColor = '#10b981';
+            if (clStatusEl) clStatusEl.innerText = isGoldenGoal ? '✅ إجابة صحيحة!' : '✅ إجابة صحيحة! في انتظار باقي ثواني الجولة...';
+        } else {
+            if (btnEl) { btnEl.style.background = 'rgba(239, 68, 68, 0.25)'; btnEl.style.borderColor = '#ef4444'; }
+            if (clStatusEl) clStatusEl.innerText = '❌ إجابة خاطئة!';
+        }
         if (updated && updated.status === 'finished' && updated.winnerPhone === currentUser.phone && !updated.promotedDone) {
             finishCLMatchAndPromote(clActiveRoundKey, clActiveMatchId, currentUser.phone, 'golden_goal');
         }
@@ -717,6 +815,8 @@ function clAdvanceQuestion(qKey) {
     const matchRef = db.ref(`champions_league/matches/${clActiveRoundKey}/${clActiveMatchId}`);
     matchRef.transaction(curr => {
         if (!curr || curr.status !== 'playing' || clQKey(curr) !== qKey) return curr;
+        // ممنوع تحريك السؤال قبل ما وقته (15 ثانية) يخلص — حماية من التحريك المبكر
+        if (clNow() - (curr.qStartTime || 0) < 14500) return curr;
         if ((curr.currentQ || 0) < 10) {
             curr.currentQ = (curr.currentQ || 0) + 1;
             if (curr.currentQ === 10) curr.gRound = 0;
@@ -724,6 +824,23 @@ function clAdvanceQuestion(qKey) {
             return curr;
         }
         return clStartNextGoldenRound(curr, pool);
+    }).then(res => {
+        // لو التحريك ماحصلش (تعارض/شبكة) بنسمح للمؤقت إنه يعيد المحاولة بدل ما المباراة تقف
+        if (!res || !res.committed) clAdvancePending = false;
+    });
+}
+
+// بدء المباراة بعد ما العد التنازلي يخلص (آمنة لو الاتنين نادوها في نفس اللحظة)
+function clStartMatchAfterCountdown(roundKey, matchId) {
+    if (!roundKey || !matchId) return;
+    const matchRef = db.ref(`champions_league/matches/${roundKey}/${matchId}`);
+    matchRef.transaction(m => {
+        if (!m || m.status !== 'countdown') return m;
+        const st = m.startAt || clNow();
+        if (clNow() < st) return m;
+        m.status = 'playing';
+        if (!m.qStartTime || m.qStartTime < st) m.qStartTime = st;
+        return m;
     });
 }
 
