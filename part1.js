@@ -242,7 +242,7 @@ function incrementQuestionsVersion(dbNodeName) {
     }
 // ================= محرك مزامنة وقت السيرفر والتحديث التلقائي =================
 let serverTimeOffset = 0;
-const CURRENT_APP_VERSION = "2.2.9";
+const CURRENT_APP_VERSION = "2.3.0";
 
 // 👈 دي الدالة اللي هتشغلهم وقت ما نحب بس (نادينا عليها في الـ else فوق)
 function initGlobalFirebaseListeners() {
@@ -4357,7 +4357,6 @@ if (currentUser) {
         const myRoles = currentUser.admin_roles || [];
 const allTabs = ['users','analytics','academic','store','tickets','broadcast','books','quiz','codes','achievements','ehbed-quiz', 'levels-sys', 'academy', 'science', 'risk-quiz', 'guess-game', 'notifs', 'roles', 'events', 'october', 'exam-stats', 'champions', 'dc', 'chat', 'honor'];        
         let firstAllowedTab = null;
-if (tabName === 'chat') { loadAdminChatThreadsList(); }
 
         // إظهار وإخفاء الزراير بناءً على الصلاحية
         allTabs.forEach(t => {
@@ -4397,12 +4396,12 @@ if (tabName === 'chat') { loadAdminChatThreadsList(); }
     if(!tabName) return; 
     playClickSound();
 
-    // فحص حماية الصلاحية لقسم إحصائيات الاختبارات
-    if (tabName === 'exam-stats') {
+    // فحص حماية الصلاحية لكل الأقسام: الأساسي يشوف كله، المساعد يشوف اللي معاه صلاحيته بس
+    {
         const isMaster = (currentUser && currentUser.phone === "01061032507");
-        const hasRole = currentUser && currentUser.admin_roles && currentUser.admin_roles.includes('exam-stats');
-        if (!isMaster && !hasRole) {
-            showTopToast('عفواً، ليس لديك صلاحية للوصول لإحصائيات الاختبارات!', 'error');
+        const myRoles = (currentUser && currentUser.admin_roles) ? currentUser.admin_roles : [];
+        if (!isMaster && (tabName === 'roles' || tabName === 'honor' || !myRoles.includes(tabName))) {
+            showTopToast('عفواً، ليس لديك صلاحية للوصول لهذا القسم!', 'error');
             return;
         }
     }
@@ -4469,6 +4468,7 @@ const roleNamesAr = {
 
 async function assignAdminRoles() {
     playClickSound();
+    if (!currentUser || currentUser.phone !== "01061032507") { showTopToast('للأدمن الأساسي فقط', 'error'); return; }
     const idInput = document.getElementById('adm-role-id').value.trim();
     if (!idInput) return showTopToast('يرجى كتابة ID الطالب أولاً!', 'error');
 
@@ -8540,6 +8540,7 @@ async function adminAddHonor() {
     adminLoadHonorList();
 }
 function adminRemoveHonor(key) {
+    if (!currentUser || currentUser.phone !== "01061032507") { showTopToast('للأدمن الأساسي فقط', 'error'); return; }
     if (!confirm('إزالة من لوحة الشرف؟')) return;
     db.ref('honor_board/' + key).remove().then(() => { showTopToast('تمت الإزالة', 'info'); adminLoadHonorList(); });
 }
