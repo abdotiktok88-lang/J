@@ -889,6 +889,7 @@ function finishCLMatchAndPromote(roundKey, matchId, winnerPhone, reason) {
 
 // ================= 5. لوحة تحكم الأدمن =================
 function openAdminChampionsManager() {
+    if (!currentUser || currentUser.phone !== "01061032507") { showTopToast('للأدمن الأساسي فقط', 'error'); return; }
     openModal('modal-admin-cl');
     initChampionsRealtimeSync();
     renderAdminMatchesEditor();
@@ -909,6 +910,7 @@ function adminOpenCLRegistration() {
 }
 
 function adminResetCLTournament() {
+    if (!currentUser || currentUser.phone !== "01061032507") { showTopToast('للأدمن الأساسي فقط', 'error'); return; }
     if (!confirm('هل أنت متأكد من تصفير البطولة وحذف جميع المباريات؟')) return;
     db.ref('champions_league').remove().then(() => {
         showTopToast('تم تصفير البطولة بنجاح', 'info');
@@ -917,6 +919,7 @@ function adminResetCLTournament() {
 }
 
 function adminGenerateCLDraw(capacity) {
+    if (!currentUser || currentUser.phone !== "01061032507") { showTopToast('للأدمن الأساسي فقط', 'error'); return; }
     if (!clTournamentData || !clTournamentData.participants) {
         showTopToast('لا يوجد طلاب مسجلين لإجراء القرعة!', 'error');
         return;
