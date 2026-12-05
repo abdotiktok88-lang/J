@@ -3657,3 +3657,27 @@
     transform-origin: center;
     margin-bottom: 2px;
 }
+/* الجوائز: البطل والوصيف جنب بعض، بدون كروت (بنفس روح لوحة الشرف) */
+.cl-prize-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 8px 0 2px;
+}
+.cl-prize-col {
+    flex: 1 1 0;
+    min-width: 0;
+    text-align: center;
+    padding: 2px 6px;
+}
+.cl-prize-col + .cl-prize-col { border-right: 1px solid rgba(212,175,55,0.22); }
+.cl-prize-col .cl-prize-medal { font-size: 1.5rem; line-height: 1.2; filter: drop-shadow(0 0 8px rgba(255,200,80,0.45)); }
+.cl-prize-col-title { font-size: 0.95rem; font-weight: 900; color: #f6dc95; }
+.cl-prize-col-runner .cl-prize-col-title { color: #dfe6ee; }
+.cl-prize-col-sub { font-size: 0.68rem; font-weight: 700; color: var(--text-sub); margin-top: 1px; }
+.cl-prize-col .cl-prize-amounts { justify-content: center; margin: 8px 0 2px; }
+.cl-prize-col .cl-prize-chip { font-size: 0.74rem; padding: 3px 9px; }
+.cl-prize-col .cl-prize-extra.cl-center { justify-content: center; margin-top: 7px; }
+.cl-prize-col .title-badge { font-size: 0.78rem; }
+.cl-prize-col .cl-frame-name { font-size: 0.72rem; margin-top: 6px; }
