@@ -185,7 +185,7 @@ function renderCLStageBox() {
         } else if (!match.p1 || !match.p2) {
             actionHTML = `<div style="color: var(--accent-gold); font-size: 0.82rem; font-weight: 800;">⏳ في انتظار حسم مباراة خصمك في الدور السابق...</div>`;
         } else {
-            const hasQuestions = Array.isArray(match.questions) && match.questions.length >= 11;
+            const hasQuestions = clHasEnoughQuestions(match);
             actionHTML = `
                 <div style="font-size: 0.78rem; color: var(--accent-gold); font-weight: 800; margin-bottom: 10px;">📅 موعد المباراة: ${scheduleLabel}</div>
                 ${!hasQuestions ? `
@@ -403,10 +403,26 @@ function clParseSchedule(s) {
     return Date.parse(str);
 }
 
-// رقم السؤال الحالي: 0..9 أسئلة عادية، 10 = سؤال 11 (الهدف الذهبي)، 11+ = أسئلة إضافية لو الاتنين غلطوا
+// عدد الأسئلة بقى متغير لكل ماتش: سؤال السرعة (الهدف الذهبي) هو آخر سؤال في مصفوفة أسئلة الماتش.
+// كده أي ماتش قديم بـ11 سؤال يفضل شغال، والجديد ينفع 16 (15 عادي + سؤال السرعة).
+const CL_DEFAULT_Q_TOTAL = 16;
+let clEditorQTotal = CL_DEFAULT_Q_TOTAL;
+function clTotalQuestions(m) {
+    const qs = (m && Array.isArray(m.questions)) ? m.questions : [];
+    return qs.length;
+}
+function clGoldenIdx(m) {
+    const n = clTotalQuestions(m);
+    return n > 1 ? n - 1 : 0;
+}
+function clHasEnoughQuestions(m) {
+    return !!(m && Array.isArray(m.questions) && m.questions.length >= 2);
+}
+// رقم السؤال الحالي: 0..(golden-1) أسئلة عادية، golden = سؤال السرعة، golden+ = أسئلة إضافية لو الاتنين غلطوا
 function clQKey(m) {
     const q = m.currentQ || 0;
-    return q < 10 ? q : 10 + (m.gRound || 0);
+    const gi = clGoldenIdx(m);
+    return q < gi ? q : gi + (m.gRound || 0);
 }
 
 function clSafeQ(q) {
@@ -427,13 +443,13 @@ function clBuildExtraPool() {
             if (rKey === clActiveRoundKey && mId === clActiveMatchId) return;
             const mm = rM[mId];
             const qs = mm && Array.isArray(mm.questions) ? mm.questions : null;
-            if (!qs || qs.length < 11) return;
+            if (!qs || qs.length < 2) return;
             const done = mm.status === 'finished';
-            const g = qs[10];
+            const g = qs[qs.length - 1];
             if (g && g.q && Array.isArray(g.options) && typeof g.ans === 'number') {
-                (done ? finishedG : openG).push({ key: `${rKey}/${mId}:10`, q: clSafeQ(g) });
+                (done ? finishedG : openG).push({ key: `${rKey}/${mId}:${qs.length - 1}`, q: clSafeQ(g) });
             }
-            for (let i = 0; i < 10; i++) {
+            for (let i = 0; i < qs.length - 1; i++) {
                 const n = qs[i];
                 if (n && n.q && Array.isArray(n.options) && typeof n.ans === 'number') {
                     (done ? finishedN : openN).push({ key: `${rKey}/${mId}:${i}`, q: clSafeQ(n) });
@@ -483,7 +499,7 @@ function enterCLMatchArena(roundKey, matchId) {
         // ممنوع الدخول قبل الميعاد (بتوقيت السيرفر) أو لو الأسئلة ناقصة
         const sMs = clParseSchedule(m.scheduleIso || m.scheduleTime || '');
         if (!isNaN(sMs) && clNow() < sMs) return m;
-        if (!Array.isArray(m.questions) || m.questions.length < 11) return m;
+        if (!clHasEnoughQuestions(m)) return m;
 
         if (isP1) m.p1Ready = true;
         if (isP2) m.p2Ready = true;
@@ -680,19 +696,19 @@ function handleLiveMatchState(m) {
         const qKey = clQKey(m);
         const questions = m.questions || [];
 
-        if (qIdx === 10 && gRound === 0 && m.p1Score !== m.p2Score) {
+        if (qIdx === clGoldenIdx(m) && gRound === 0 && m.p1Score !== m.p2Score) {
             const winner = m.p1Score > m.p2Score ? m.p1.phone : m.p2.phone;
             finishCLMatchAndPromote(clActiveRoundKey, clActiveMatchId, winner, 'normal');
             return;
         }
 
-        const isGoldenGoal = (qIdx >= 10);
+        const isGoldenGoal = (qIdx >= clGoldenIdx(m));
         document.getElementById('cl-golden-goal-banner').style.display = isGoldenGoal ? 'block' : 'none';
         document.getElementById('cl-live-q-badge').innerText = isGoldenGoal
             ? (gRound === 0 ? '⚡ الهدف الذهبي' : `⚡ الهدف الذهبي - سؤال إضافي ${gRound}`)
-            : `سؤال ${qIdx + 1} / 10`;
+            : `سؤال ${qIdx + 1} / ${clGoldenIdx(m)}`;
 
-        const qObj = !isGoldenGoal ? questions[qIdx] : (gRound === 0 ? questions[10] : m.extraQ);
+        const qObj = !isGoldenGoal ? questions[qIdx] : (gRound === 0 ? questions[clGoldenIdx(m)] : m.extraQ);
 
         if (clCurrentQIndex !== qKey || document.getElementById('cl-live-options').innerHTML === '') {
             clCurrentQIndex = qKey;
@@ -816,7 +832,7 @@ function submitLiveCLAnswer(selectedIdx, correctIdx, qKey, isGoldenGoal, btnEl, 
         if (m.p1AnsQ === qKey && m.p2AnsQ === qKey) {
             if (!isGoldenGoal) {
                 m.currentQ = (m.currentQ || 0) + 1;
-                if (m.currentQ === 10) m.gRound = 0;
+                if (m.currentQ === clGoldenIdx(m)) m.gRound = 0;
                 m.qStartTime = clNow();
             } else {
                 // الاتنين غلطوا في السؤال الذهبي: سؤال جديد من ماتش تاني
@@ -866,9 +882,9 @@ function clAdvanceQuestion(qKey) {
         if (!curr || curr.status !== 'playing' || clQKey(curr) !== qKey) return curr;
         // ممنوع تحريك السؤال قبل ما وقته (15 ثانية) يخلص — حماية من التحريك المبكر
         if (clNow() - (curr.qStartTime || 0) < 14500) return curr;
-        if ((curr.currentQ || 0) < 10) {
+        if ((curr.currentQ || 0) < clGoldenIdx(curr)) {
             curr.currentQ = (curr.currentQ || 0) + 1;
-            if (curr.currentQ === 10) curr.gRound = 0;
+            if (curr.currentQ === clGoldenIdx(curr)) curr.gRound = 0;
             curr.qStartTime = clNow();
             return curr;
         }
@@ -1255,7 +1271,7 @@ function renderAdminMatchesEditor() {
         const data = snap.val();
         const cap = data.capacity || 16;
         const rounds = CL_ROUNDS_META[cap] || CL_ROUNDS_META[16];
-        let html = `<h4 style="color: var(--accent-gold); margin: 10px 0;">📅 إدارة مواعيد وأسئلة المباريات (11 سؤال لكل ماتش)</h4>`;
+        let html = `<h4 style="color: var(--accent-gold); margin: 10px 0;">📅 إدارة مواعيد وأسئلة المباريات (${CL_DEFAULT_Q_TOTAL} سؤال لكل ماتش)</h4>`;
 
         rounds.forEach(rKey => {
             const rMatches = data.matches[rKey] || {};
@@ -1277,11 +1293,11 @@ function renderAdminMatchesEditor() {
                         <button onclick="adminSaveCLMatchTime('${rKey}', '${mId}')" style="background: #3b82f6; color: #fff; border: none; border-radius: 8px; padding: 0 10px; font-size: 0.75rem; font-weight: 800; cursor: pointer;">حفظ الموعد</button>
                     </div>
                     <div style="display: flex; justify-content: space-between; align-items: center;">
-                        <span style="font-size: 0.74rem; color: ${qCount >= 11 ? '#10b981' : '#f59e0b'}; font-weight: 800;">
-                            الأسئلة المضافة: ${qCount} / 11
+                        <span style="font-size: 0.74rem; color: ${qCount >= CL_DEFAULT_Q_TOTAL ? '#10b981' : '#f59e0b'}; font-weight: 800;">
+                            الأسئلة المضافة: ${qCount} / ${CL_DEFAULT_Q_TOTAL}
                         </span>
                         <button onclick="adminPromptCLMatchQuestions('${rKey}', '${mId}')" style="background: var(--accent-gold); color: #000; border: none; border-radius: 8px; padding: 5px 10px; font-size: 0.74rem; font-weight: 900; cursor: pointer;">
-                            📝 إدخال الـ 11 سؤال
+                            📝 إدخال الـ ${CL_DEFAULT_Q_TOTAL} سؤال
                         </button>
                     </div>
                 </div>`;
@@ -1307,7 +1323,7 @@ function adminSaveCLMatchTime(roundKey, matchId) {
     });
 }
 
-// ================= محرر الفورم للـ 11 سؤال لكل مباراة (اختر + صح وغلط) =================
+// ================= محرر الفورم لأسئلة كل مباراة (اختر + صح وغلط) — العدد متغير =================
 let clEditorRoundKey = null;
 let clEditorMatchId = null;
 let clEditorQuestionsDraft = [];
@@ -1335,7 +1351,8 @@ function adminPromptCLMatchQuestions(roundKey, matchId) {
     ) ? clTournamentData.matches[roundKey][matchId].questions : [];
 
     clEditorQuestionsDraft = [];
-    for (let i = 0; i < 11; i++) {
+    clEditorQTotal = Math.max(CL_DEFAULT_Q_TOTAL, existingQuestions.length);
+    for (let i = 0; i < clEditorQTotal; i++) {
         if (existingQuestions[i]) {
             const item = existingQuestions[i];
             const isTF = item.type === 'tf' || (
@@ -1377,8 +1394,8 @@ function renderCLQuestionSlotsBar() {
     if (!bar) return;
 
     let html = '';
-    for (let i = 0; i < 11; i++) {
-        const isGolden = (i === 10);
+    for (let i = 0; i < clEditorQTotal; i++) {
+        const isGolden = (i === clEditorQTotal - 1);
         const isCurrent = (i === clEditorActiveIdx);
         const isReady = isCLQuestionComplete(clEditorQuestionsDraft[i]);
 
@@ -1392,7 +1409,7 @@ function renderCLQuestionSlotsBar() {
             border = isGolden ? '#ef4444' : 'var(--accent-gold)';
         }
 
-        const label = isGolden ? '⚡11' : `${i + 1}`;
+        const label = isGolden ? `⚡${clEditorQTotal}` : `${i + 1}`;
         html += `
         <button type="button" onclick="selectCLQuestionSlot(${i})"
             style="padding: 7px 4px; border-radius: 8px; border: 1.5px solid ${border}; background: ${bg}; color: ${color}; font-weight: 900; font-size: 0.78rem; cursor: pointer;">
@@ -1420,13 +1437,13 @@ function selectCLQuestionSlot(idx) {
 
 function loadCLQuestionSlotToForm(idx) {
     const qObj = clEditorQuestionsDraft[idx] || createEmptyCLQuestion('mcq');
-    const isGolden = (idx === 10);
+    const isGolden = (idx === clEditorQTotal - 1);
 
     const badgeEl = document.getElementById('cl-q-slot-badge');
     if (badgeEl) {
         badgeEl.innerHTML = isGolden
-            ? '⚡ السؤال رقم 11: سؤال السرعة الحاسم (الهدف الذهبي عند التعادل)'
-            : `🎯 السؤال الأساسي رقم ${idx + 1} من 10`;
+            ? `⚡ السؤال رقم ${clEditorQTotal}: سؤال السرعة الحاسم (الهدف الذهبي عند التعادل)`
+            : `🎯 السؤال الأساسي رقم ${idx + 1} من ${clEditorQTotal - 1}`;
         badgeEl.style.color = isGolden ? '#ef4444' : 'var(--accent-emerald)';
     }
 
@@ -1524,7 +1541,7 @@ function saveCurrentCLQuestionSlot(moveNext = false) {
     renderCLQuestionSlotsBar();
 
     if (moveNext) {
-        clEditorActiveIdx = (clEditorActiveIdx + 1) % 11;
+        clEditorActiveIdx = (clEditorActiveIdx + 1) % clEditorQTotal;
         renderCLQuestionSlotsBar();
         loadCLQuestionSlotToForm(clEditorActiveIdx);
     }
@@ -1536,10 +1553,10 @@ function saveAllCLQuestionsToFirebase() {
     const incompleteSlots = [];
     const cleanQuestions = [];
 
-    for (let i = 0; i < 11; i++) {
+    for (let i = 0; i < clEditorQTotal; i++) {
         const q = clEditorQuestionsDraft[i];
         if (!isCLQuestionComplete(q)) {
-            incompleteSlots.push(i === 10 ? '11 (الهدف الذهبي)' : `${i + 1}`);
+            incompleteSlots.push(i === clEditorQTotal - 1 ? `${clEditorQTotal} (الهدف الذهبي)` : `${i + 1}`);
         } else {
             const filteredOpts = q.type === 'tf'
                 ? ['صح', 'خطأ']
@@ -1568,7 +1585,7 @@ function saveAllCLQuestionsToFirebase() {
         .then(() => {
             if (typeof playSuccessSound === 'function') playSuccessSound();
             if (typeof showTopToast === 'function') {
-                showTopToast('تم حفظ الـ 11 سؤال للمباراة بنجاح! 🔥', 'success');
+                showTopToast(`تم حفظ الـ ${clEditorQTotal} سؤال للمباراة بنجاح! 🔥`, 'success');
             }
             closeModal('modal-cl-questions-editor');
             renderAdminMatchesEditor();
