@@ -3657,11 +3657,24 @@
     transform-origin: center;
     margin-bottom: 2px;
 }
-/* قاعة الأبطال: كروت المواسم جنب بعض في شبكة (٢-٣ في السطر) */
+/* قاعة الأبطال: كروت المواسم ٣ في السطر (شبكة) */
 #cl-hall-container {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
     align-items: start;
 }
-#cl-hall-container .cl-hall-card { margin-bottom: 0; }
+#cl-hall-container .cl-hall-card {
+    margin-bottom: 0;
+    padding: 10px 5px 8px;
+    border-radius: 14px;
+}
+#cl-hall-container .cl-hall-avatar {
+    width: 44px !important;
+    height: 44px !important;
+    margin: 4px auto 6px !important;
+}
+#cl-hall-container .cl-hall-name { font-size: 0.66rem; margin-bottom: 4px; }
+#cl-hall-container .title-badge { font-size: 0.55rem; padding: 2px 5px; }
+#cl-hall-container .cl-hall-sub { font-size: 0.55rem; margin-top: 4px; }
+#cl-hall-container .cl-hall-season { font-size: 0.52rem; padding: 1px 5px; top: 5px; right: 5px; }
