@@ -1,5 +1,5 @@
 /* ============================================================
-   stars.js — نظام نجوم المذاكرة ⭐ (لوحة أوائل تراكمية)
+   stars.js — نظام نجوم المذاكرة ⭐ (لوحة أوائل الستارز)
    ------------------------------------------------------------------
    الفكرة:
    - كل إجابة صح في تحدي يومي = نجمة، + بونص 3 لو الدرجة كاملة.
@@ -7,9 +7,9 @@
    - كل تحدٍ يدّي نجومه مرة واحدة فقط (مفتاحه معرّف التحدي).
    - التحديات المنشورة قبل التفعيل ما بتدّيش نجوم (من غير backfill).
    - النظام ما بيلمسش XP ولا العملات ولا ترتيب التحدي نفسه.
-   - اللوحة التراكمية تاب لوحده في شاشة التحدي (جنب التحديات السابقة)، وكارت فوق في
-     شاشة التحديات ولوحة المتصدرين. التاب بيتضاف من الملف ده نفسه، فشاشة التحدي
-     وأوائلها ما اتلمسوش خالص (صفر تغيير في index.html أو daily_challenge.js).
+   - اللوحة تاب لوحده في شاشة التحدي (جنب التحديات السابقة)، ومفيش أي كارت أو مدخل
+     تاني ليها في شاشة التحديات ولا لوحة المتصدرين. التاب بيتضاف من الملف ده نفسه،
+     فشاشة التحدي وأوائلها ما اتلمسوش خالص (صفر تغيير في index.html أو daily_challenge.js).
    ============================================================ */
 (function () {
     'use strict';
@@ -337,29 +337,7 @@
 
     function ensureSlot(where) {
         var host, slot;
-        if (where === 'hub') {
-            host = document.getElementById('view-challenges-hub');
-            slot = document.getElementById('stars-board-slot-hub');
-            if (!host) return null;
-            if (!slot || slot.parentElement !== host) {
-                slot = document.createElement('div');
-                slot.id = 'stars-board-slot-hub';
-                host.insertBefore(slot, host.firstChild);
-            }
-            return slot;
-        }
-        if (where === 'lb') {
-            host = document.getElementById('view-leaderboard');
-            slot = document.getElementById('stars-board-slot-lb');
-            if (!host) return null;
-            if (!slot || slot.parentElement !== host) {
-                slot = document.createElement('div');
-                slot.id = 'stars-board-slot-lb';
-                host.insertBefore(slot, host.firstChild);
-            }
-            return slot;
-        }
-        // تاب أوائل الستارز التراكمي في شاشة التحدي (تاب ثالث جنب التحديات السابقة)
+        // تاب أوائل الستارز في شاشة التحدي (تاب ثالث جنب التحديات السابقة)
         host = document.getElementById('dc-tab-stars');
         if (!host) return null;
         slot = document.getElementById('stars-board-slot-tab');
@@ -400,7 +378,7 @@
         var h = '';
         h += '<div class="auth-card" style="padding:14px; margin-bottom:16px; border-color: rgba(212,175,55,0.45); background: linear-gradient(135deg, rgba(212,175,55,0.12), rgba(212,175,55,0.02));">';
         h += '<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; flex-wrap:wrap;">';
-        h += '<div style="font-weight:900; font-size:1rem; color:var(--accent-gold);">⭐ أوائل الستارز (تراكمي)</div>';
+        h += '<div style="font-weight:900; font-size:1rem; color:var(--accent-gold);">⭐ أوائل الستارز</div>';
         h += '<div id="stars-window-note" style="font-size:0.68rem; font-weight:800;">' + windowNoteHtml() + '</div>';
         h += '</div>';
 
@@ -456,10 +434,6 @@
     function render() {
         ensureTab();
         if (!S.phone) return;
-        var hub = ensureSlot('hub');
-        if (hub) hub.innerHTML = cardHtml(false);
-        var lb = ensureSlot('lb');
-        if (lb) lb.innerHTML = cardHtml(false);
         var tab = ensureSlot('tab');
         if (tab) tab.innerHTML = cardHtml(false);
     }
