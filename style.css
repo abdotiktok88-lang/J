@@ -3677,4 +3677,11 @@
 #cl-hall-container .cl-hall-name { font-size: 0.66rem; margin-bottom: 4px; }
 #cl-hall-container .title-badge { font-size: 0.55rem; padding: 2px 5px; }
 #cl-hall-container .cl-hall-sub { font-size: 0.55rem; margin-top: 4px; }
-#cl-hall-container .cl-hall-season { font-size: 0.52rem; padding: 1px 5px; top: 5px; right: 5px; }
+#cl-hall-container .cl-hall-season {
+    position: static;
+    display: inline-block;
+    margin: 0 auto 6px;
+    font-size: 0.58rem;
+    padding: 2px 8px;
+    border-radius: 8px;
+}
