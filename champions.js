@@ -66,6 +66,7 @@ function initChampionsRealtimeSync() {
                 : 0;
             regCountEl.innerText = `${count} طالب`;
         }
+        clAutoClaimMyPrize();
     };
     db.ref('champions_league').on('value', clSyncCallback);
 }
@@ -909,9 +910,15 @@ function finishCLMatchAndPromote(roundKey, matchId, winnerPhone, reason) {
         const rIdx = rounds.indexOf(roundKey);
 
         if (rIdx === rounds.length - 1) {
+            const loserObj = (m.p1 && m.p1.phone === winnerPhone) ? m.p2 : m.p1;
             db.ref('champions_league').update({
                 status: 'finished',
-                champion: winnerObj
+                champion: winnerObj,
+                runnerUp: loserObj || null,
+                prizes: {
+                    champion: { coins: clComputeChampionCoins(), xp: CL_PRIZES.champion.xp, frame: CL_PRIZES.champion.frame },
+                    runnerUp: { coins: CL_PRIZES.runnerUp.coins, xp: CL_PRIZES.runnerUp.xp }
+                }
             });
             return;
         }
@@ -924,6 +931,95 @@ function finishCLMatchAndPromote(roundKey, matchId, winnerPhone, reason) {
 
         db.ref(`champions_league/matches/${nextRoundKey}/${nextMatchId}/${slot}`).set(winnerObj);
     });
+}
+
+// ================= جوايز البطولة =================
+// الأسماء والقيم بتتغير من هنا بسهولة (كوينز البطل = كل رسوم الاشتراك المجموعة)
+const CL_PRIZES = {
+    champion: { xp: 1000, frame: 'frame_ring_celestial' }, // البطل: كل الـpool + XP + إطار مميز
+    runnerUp: { coins: 500, xp: 250 }                       // الوصيف: جايزة ثابتة
+};
+
+function clTournamentId() {
+    return String((clTournamentData && clTournamentData.createdAt) || 'current');
+}
+
+function clComputeChampionCoins() {
+    const fee = parseInt((clTournamentData && clTournamentData.entryFee) || 0);
+    const count = (clTournamentData && clTournamentData.participants) ? Object.keys(clTournamentData.participants).length : 0;
+    return fee * count;
+}
+
+function clGetFinalists() {
+    if (!clTournamentData || !clTournamentData.matches) return null;
+    const cap = clTournamentData.capacity || 16;
+    const rounds = CL_ROUNDS_META[cap] || CL_ROUNDS_META[16];
+    const finalKey = rounds[rounds.length - 1];
+    const fm = clTournamentData.matches[finalKey];
+    if (!fm) return null;
+    const m = fm[Object.keys(fm)[0]];
+    if (!m || !m.p1 || !m.p2) return null;
+    return m;
+}
+
+// توزيع جايزة مرة واحدة بس (علم الاستلام جوه نود اللاعب نفسه — idempotent)
+async function clClaimPrizeFor(phone, role) {
+    const tid = clTournamentId();
+    const coins = (role === 'champion') ? clComputeChampionCoins() : CL_PRIZES.runnerUp.coins;
+    const xp = (role === 'champion') ? CL_PRIZES.champion.xp : CL_PRIZES.runnerUp.xp;
+    const claim = { role, coins, xp, at: firebase.database.ServerValue.TIMESTAMP };
+    if (role === 'champion' && CL_PRIZES.champion.frame) claim.frame = CL_PRIZES.champion.frame;
+    // بوابة ذرية: لو الجايزة اتوزعت قبل كده مترجعش false وميتكررش شي
+    const gate = await db.ref('users/' + phone + '/clPrizeClaims/' + tid).transaction(c => c ? undefined : claim);
+    if (!gate || !gate.committed) return false;
+    try {
+        await db.ref('users/' + phone + '/coins').transaction(c => (typeof c === 'number' ? c : 0) + coins);
+        await db.ref('users/' + phone + '/xp').transaction(x => (typeof x === 'number' ? x : 0) + xp);
+        if (claim.frame) {
+            await db.ref('users/' + phone + '/owned_frames').transaction(f => {
+                f = Array.isArray(f) ? f : [];
+                if (!f.includes(claim.frame)) f.push(claim.frame);
+                return f;
+            });
+        }
+    } catch (e) {}
+    return true;
+}
+
+// استلام تلقائي: أول ما البطل أو الوصيف يفتح التطبيق بعد النهائي
+async function clAutoClaimMyPrize() {
+    try {
+        if (!currentUser || !currentUser.phone || !clTournamentData) return;
+        if (clTournamentData.status !== 'finished' || !clTournamentData.champion || !clTournamentData.champion.phone) return;
+        const champPhone = clTournamentData.champion.phone;
+        let runnerPhone = (clTournamentData.runnerUp && clTournamentData.runnerUp.phone) || null;
+        if (!runnerPhone) { const fm = clGetFinalists(); if (fm) runnerPhone = (fm.p1.phone === champPhone) ? fm.p2.phone : fm.p1.phone; }
+        const role = (currentUser.phone === champPhone) ? 'champion' : (runnerPhone && currentUser.phone === runnerPhone ? 'runnerUp' : null);
+        if (!role) return;
+        const granted = await clClaimPrizeFor(currentUser.phone, role);
+        if (granted) showTopToast(role === 'champion' ? '🏆 مبروك لقب البطل! نزلت جايزتك 🪙' : '🥈 مبروك المركز التاني! نزلت جايزتك 🪙', 'success');
+    } catch (e) {}
+}
+
+// زرار الأدمن المضمون: توزيع كامل + لوحة الشرف (بيشتغل حتى لو اللاعب مستلمش تلقائي)
+async function adminDistributeChampionsPrizes() {
+    if (!currentUser || currentUser.phone !== "01061032507") { showTopToast('للأدمن الأساسي فقط', 'error'); return; }
+    if (!clTournamentData || clTournamentData.status !== 'finished' || !clTournamentData.champion) { showTopToast('البطولة لسه ما خلصتش', 'error'); return; }
+    const champPhone = clTournamentData.champion.phone;
+    let runnerPhone = (clTournamentData.runnerUp && clTournamentData.runnerUp.phone) || null;
+    if (!runnerPhone) { const fm = clGetFinalists(); if (fm) runnerPhone = (fm.p1.phone === champPhone) ? fm.p2.phone : fm.p1.phone; }
+    const g1 = await clClaimPrizeFor(champPhone, 'champion');
+    let g2 = false;
+    if (runnerPhone) g2 = await clClaimPrizeFor(runnerPhone, 'runnerUp');
+    try {
+        await db.ref('honor_board/' + champPhone).set({
+            name: String(clTournamentData.champion.name || '').slice(0, 60),
+            avatar: String(clTournamentData.champion.avatar || '').slice(0, 100000),
+            addedAt: Date.now()
+        });
+    } catch (e) {}
+    try { await db.ref('champions_league/prizesDistributed').set({ tid: clTournamentId(), champion: champPhone, runnerUp: runnerPhone, at: firebase.database.ServerValue.TIMESTAMP }); } catch (e) {}
+    showTopToast((g1 || g2) ? '🏆 تم توزيع الجوايز بنجاح' : '✅ الجوايز كانت متوزعة قبل كده', 'success');
 }
 
 // ================= 5. لوحة تحكم الأدمن =================
