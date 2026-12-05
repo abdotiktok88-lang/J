@@ -7,7 +7,9 @@
    - كل تحدٍ يدّي نجومه مرة واحدة فقط (مفتاحه معرّف التحدي).
    - التحديات المنشورة قبل التفعيل ما بتدّيش نجوم (من غير backfill).
    - النظام ما بيلمسش XP ولا العملات ولا ترتيب التحدي نفسه.
-   - اللوحة التراكمية خانة لوحدها فوق في شاشة التحديات وشاشة التحدي المباشر.
+   - اللوحة التراكمية تاب لوحده في شاشة التحدي (جنب التحديات السابقة)، وكارت فوق في
+     شاشة التحديات ولوحة المتصدرين. التاب بيتضاف من الملف ده نفسه، فشاشة التحدي
+     وأوائلها ما اتلمسوش خالص (صفر تغيير في index.html أو daily_challenge.js).
    ============================================================ */
 (function () {
     'use strict';
@@ -258,6 +260,81 @@
     }
 
     // ---------- الواجهة ----------
+    // ستايل صغير لشريط التابات عشان التلات تابات يفضلوا في سطر واحد على الموبايل
+    function ensureStyle() {
+        if (document.getElementById('stars-tabs-style')) return;
+        var st = document.createElement('style');
+        st.id = 'stars-tabs-style';
+        st.textContent = '#view-daily-challenge .cl-tabs .cl-tab-btn{font-size:0.7rem;padding:9px 3px;white-space:nowrap;}';
+        (document.head || document.documentElement).appendChild(st);
+    }
+
+    // تاب ثالث في شريط تابات شاشة التحدي: ⭐ أوائل الستارز
+    function ensureTab() {
+        ensureStyle();
+        var bar = document.querySelector('#view-daily-challenge .cl-tabs');
+        if (!bar) return null;
+        var btn = document.getElementById('dc-tab-stars-btn');
+        if (!btn) {
+            btn = document.createElement('button');
+            btn.id = 'dc-tab-stars-btn';
+            btn.className = 'cl-tab-btn';
+            btn.innerHTML = '⭐ أوائل الستارز';
+            btn.onclick = function () {
+                if (typeof window.switchDCTab === 'function') window.switchDCTab('stars', btn);
+                else openStarsTab(btn);
+            };
+            bar.appendChild(btn);
+        }
+        var panel = document.getElementById('dc-tab-stars');
+        if (!panel) {
+            var view = document.getElementById('view-daily-challenge');
+            if (!view) return null;
+            panel = document.createElement('div');
+            panel.id = 'dc-tab-stars';
+            panel.style.display = 'none';
+            view.appendChild(panel);
+        }
+        return panel;
+    }
+
+    function openStarsTab(btn) {
+        var btns = document.querySelectorAll('#view-daily-challenge .cl-tab-btn');
+        for (var i = 0; i < btns.length; i++) btns[i].classList.remove('active');
+        if (btn) btn.classList.add('active');
+        var live = document.getElementById('dc-tab-live');
+        var arch = document.getElementById('dc-tab-archive');
+        if (live) live.style.display = 'none';
+        if (arch) arch.style.display = 'none';
+        var panel = ensureTab();
+        if (panel) panel.style.display = 'block';
+        render();
+    }
+
+    // بنلف دالة التطبيق عشان نعرف نظهر/نخفي التاب من غير ما نلمس daily_challenge.js
+    function hookSwitchDCTab() {
+        var orig = window.switchDCTab;
+        if (typeof orig !== 'function' || orig.__starsHooked) return;
+        var wrapped = function (tabName, btnEl) {
+            var r = orig.apply(this, arguments);
+            var panel = document.getElementById('dc-tab-stars');
+            if (panel) panel.style.display = (tabName === 'stars') ? 'block' : 'none';
+            if (tabName === 'stars') { try { render(); } catch (e) {} }
+            return r;
+        };
+        wrapped.__starsHooked = true;
+        window.switchDCTab = wrapped;
+    }
+
+    // لو التطبيق فتح تاب تاني مباشرة (من غير switchDCTab) نخفي تاب الستارز
+    function enforceTab() {
+        var panel = document.getElementById('dc-tab-stars');
+        if (!panel || panel.style.display === 'none') return;
+        var btn = document.getElementById('dc-tab-stars-btn');
+        if (btn && btn.classList.contains('active')) return;
+        panel.style.display = 'none';
+    }
+
     function ensureSlot(where) {
         var host, slot;
         if (where === 'hub') {
@@ -282,13 +359,13 @@
             }
             return slot;
         }
-        // لينك مختصر تحت أوائل التحدي نفسه، بيودي على اللوحة التراكمية
-        host = document.getElementById('dc-tab-live');
+        // تاب أوائل الستارز التراكمي في شاشة التحدي (تاب ثالث جنب التحديات السابقة)
+        host = document.getElementById('dc-tab-stars');
         if (!host) return null;
-        slot = document.getElementById('stars-dc-link');
+        slot = document.getElementById('stars-board-slot-tab');
         if (!slot || slot.parentElement !== host) {
             slot = document.createElement('div');
-            slot.id = 'stars-dc-link';
+            slot.id = 'stars-board-slot-tab';
             host.appendChild(slot);
         }
         return slot;
@@ -376,24 +453,15 @@
         return h;
     }
 
-    function linkHtml() {
-        var my = myStars();
-        var h = '';
-        h += '<div class="auth-card" onclick="window.starsOpenBoard && window.starsOpenBoard()" style="padding:10px 12px; margin-top:12px; cursor:pointer; border-color: rgba(212,175,55,0.4); background: rgba(212,175,55,0.06); display:flex; align-items:center; justify-content:space-between; gap:8px;">';
-        h += '<div style="font-size:0.8rem; font-weight:900; color:var(--accent-gold);">⭐ أوائل الستارز التراكمي</div>';
-        h += '<div style="font-size:0.74rem; font-weight:800; color:var(--text-sub);">ستارزي: ' + my + ' ←</div>';
-        h += '</div>';
-        return h;
-    }
-
     function render() {
+        ensureTab();
         if (!S.phone) return;
         var hub = ensureSlot('hub');
         if (hub) hub.innerHTML = cardHtml(false);
         var lb = ensureSlot('lb');
         if (lb) lb.innerHTML = cardHtml(false);
-        var link = ensureSlot('dcLink');
-        if (link) link.innerHTML = linkHtml();
+        var tab = ensureSlot('tab');
+        if (tab) tab.innerHTML = cardHtml(false);
     }
 
     function tick() {
@@ -408,13 +476,9 @@
         el.textContent = fmtLeft(w.leftMs);
     }
 
-    window.starsOpenBoard = function () {
-        try {
-            if (typeof openLeaderboard === 'function') { openLeaderboard(); }
-            else if (typeof navigateTo === 'function') { navigateTo('view-leaderboard', 'لوحة المتصدرين', 'أبطال ورتب الدفعة'); }
-            if (typeof updateNavState === 'function') updateNavState('nav-leaderboard');
-        } catch (e) {}
-        setTimeout(function () { try { render(); } catch (e) {} }, 50);
+    // بيندر اللوحة لما المستخدم يفتح تاب أوائل الستارز
+    window.starsRenderTab = function () {
+        try { render(); } catch (e) {}
     };
 
     // ---------- التشغيل ----------
@@ -428,11 +492,11 @@
     function init() {
         if (S.bootTimer) return;
         S.bootTimer = setInterval(function () {
-            try { boot(); render(); } catch (e) {}
+            try { hookSwitchDCTab(); ensureTab(); enforceTab(); boot(); render(); } catch (e) {}
         }, 1500);
         S.tick = setInterval(function () { try { tick(); } catch (e) {} }, 1000);
         // أول رندر بعد تحميل الصفحة
-        setTimeout(function () { try { boot(); render(); } catch (e) {} }, 800);
+        setTimeout(function () { try { hookSwitchDCTab(); ensureTab(); boot(); render(); } catch (e) {} }, 800);
     }
 
     // للاختبار من node (بدون واجهة)
