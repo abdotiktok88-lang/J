@@ -242,7 +242,7 @@ function incrementQuestionsVersion(dbNodeName) {
     }
 // ================= محرك مزامنة وقت السيرفر والتحديث التلقائي =================
 let serverTimeOffset = 0;
-const CURRENT_APP_VERSION = "2.5.0";
+const CURRENT_APP_VERSION = "2.6.0";
 
 // 👈 دي الدالة اللي هتشغلهم وقت ما نحب بس (نادينا عليها في الـ else فوق)
 function initGlobalFirebaseListeners() {
@@ -1367,6 +1367,8 @@ function getAvatarFrameOverlayHtml(frameKey) {
         if (key === 'frame_ring_cyber' || key === 'ring_cyber') return '<div class="avatar-ring-frame ring-cyber"></div>';
         if (key === 'frame_ring_celestial' || key === 'ring_celestial') return '<div class="avatar-ring-frame ring-celestial"></div>';
         if (key === 'frame_ring_nebula' || key === 'ring_nebula') return '<div class="avatar-ring-frame ring-nebula"></div>';
+        // إطار دوري الأبطال الحصري (بيتاخد مع لقب البطل بس — مش موجود في المتجر)
+        if (key === 'frame_ring_champions' || key === 'ring_champions') return '<div class="avatar-ring-frame ring-champions"><span class="rc-badge">🏆</span></div>';
         
         return '';
     }
@@ -2097,6 +2099,26 @@ function checkDailyLoginCloudSync() {
                 </div>
             `;
         }
+
+        // إطارات حصرية مش موجودة في المتجر (زي إطار بطل دوري الأبطال) — بتظهر بس للي كسبها
+        ownedFrames.filter(fid => fid && !currentStoreConfig[fid]).forEach(fid => {
+            const isEq = (currentUser.active_frame === fid);
+            const ringClass = (fid === 'frame_ring_champions') ? 'ring-champions' : '';
+            const meta = (fid === 'frame_ring_champions')
+                ? { name: 'إطار الأبطال الأسطوري 🏆', desc: 'حصري لبطل دوري الأبطال — مش بيتشري ولا بيتكرر' }
+                : { name: 'إطار حصري', desc: 'إطار حصري مش متاح في المتجر' };
+            framesList.innerHTML += `
+                <div class="store-item" style="border-color: rgba(255,215,0,0.55); background: linear-gradient(135deg, rgba(255,215,0,0.10), rgba(16,185,129,0.08));">
+                    <div class="store-item-details">
+                        <div class="store-preview-circle" style="position:relative;">${ringClass ? `<div class="avatar-ring-frame ${ringClass}"></div>` : ''}🏆</div>
+                        <div class="store-item-info">
+                            <h4>${meta.name}</h4>
+                            <p>${meta.desc}</p>
+                        </div>
+                    </div>
+                    ${isEq ? `<button class="store-btn active-item">مُرتدى الآن ✅</button>` : `<button class="store-btn owned-item" onclick="equipOwnedFrame('${fid}')">تفعيل الإطار 🔄</button>`}
+                </div>`;
+        });
 
         Object.keys(currentStoreConfig).forEach(itemId => {
             const item = currentStoreConfig[itemId];
@@ -3075,10 +3097,12 @@ function buildLeaderboardDOM(usersArr, container) {
             const bioHtml = (u.can_edit_bio && u.bio) ? `<div class="podium-bio">"${u.bio}"</div>` : '';
             const hatHtml = typeof getHatHtml === 'function' ? getHatHtml(u.active_hat) : '';
             const frameOverlay = typeof getAvatarFrameOverlayHtml === 'function' ? getAvatarFrameOverlayHtml(u.active_frame) : '';
+            const podiumTitleHtml = (u.active_title && u.active_title !== 'none') ? `<div class="podium-title-badge">${getTitleBadgeHtml(u.active_title, u.active_title_rarity)}</div>` : '';
 
             html += `
             <div class="podium-place ${hasTopCardClass}">
                 <div class="podium-name ${nameGlowClass}">${u.name ? u.name.split(' ')[0] : 'طالب'}${vipBadgePodium}</div>
+                ${podiumTitleHtml}
                 ${bioHtml}
                 <div class="podium-pts">${u.xp || 0} XP</div>
                 <div class="avatar-box-wrapper">
@@ -3116,6 +3140,7 @@ function buildLeaderboardDOM(usersArr, container) {
         const bioText = (u.can_edit_bio && u.bio) ? `<span style="font-size: 0.72rem; color: var(--accent-gold); display: block; font-style: italic;">"${u.bio}"</span>` : '';
         const hatHtml = typeof getHatHtml === 'function' ? getHatHtml(u.active_hat) : '';
         const frameOverlay = typeof getAvatarFrameOverlayHtml === 'function' ? getAvatarFrameOverlayHtml(u.active_frame) : '';
+        const listTitleHtml = (u.active_title && u.active_title !== 'none') ? `<div style="margin-top:2px;">${getTitleBadgeHtml(u.active_title, u.active_title_rarity)}</div>` : '';
 
         html += `
         <div class="lb-item ${isMe ? 'is-me' : ''} ${animatedCardClass}">
@@ -3127,6 +3152,7 @@ function buildLeaderboardDOM(usersArr, container) {
             <div class="lb-details">
                 <div class="lb-name ${nameGlowClass}">${u.name ? u.name.split(' ').slice(0, 2).join(' ') : 'طالب'} ${isMe ? '(أنت)' : ''}${vipBadgeList}</div>
                 <div class="lb-badge">${rankStr}</div>
+                ${listTitleHtml}
                 ${bioText}
             </div>
             <div class="lb-points">${u.xp || 0}</div>
@@ -5950,7 +5976,10 @@ function loadAdminAnalyticsAndLogs(forceRefresh = false) {
         // 5. إنجازات الاستمرارية وتسجيل الدخول اليومي
         "streak_7": { title: "مداوم نشيط", metric: "daily_streak", target: 7, xp: 80, coins: 15, rarity: "common" },
         "streak_30": { title: "شعلة الاستمرار", metric: "daily_streak", target: 30, xp: 300, coins: 60, rarity: "rare" },
-        "streak_60": { title: "أسطورة الحضور", metric: "daily_streak", target: 60, xp: 750, coins: 150, rarity: "mythic" }
+        "streak_60": { title: "أسطورة الحضور", metric: "daily_streak", target: 60, xp: 750, coins: 150, rarity: "mythic" },
+
+        // 6. لقب دوري الأبطال (مش إنجاز بيتفتح باللعب — بيتوزع للبطل وقت التتويج، وعشان كده مخفي من قائمة الإنجازات)
+        "cl_champion": { title: "بطل الأبطال", metric: "cl_champion_count", target: 1, xp: 0, coins: 0, rarity: "champion", hidden: true }
     };
 
     let activeAchievementsConfig = { ...defaultAchievementsConfig };
@@ -5958,8 +5987,10 @@ function loadAdminAnalyticsAndLogs(forceRefresh = false) {
 
     function getTitleBadgeHtml(titleText, rarity = 'common') {
         if (!titleText || titleText === 'none') return '';
-        const rarityClass = `title-rarity-${rarity || 'common'}`;
-        return `<span class="title-badge ${rarityClass}">🎖️ ${titleText}</span>`;
+        const r = rarity || 'common';
+        const rarityClass = `title-rarity-${r}`;
+        const icon = (r === 'champion') ? '👑' : '🎖️';
+        return `<span class="title-badge ${rarityClass}">${icon} ${titleText}</span>`;
     }
 
     function renderAchievementsTabUI() {
@@ -6056,6 +6087,7 @@ function loadAdminAnalyticsAndLogs(forceRefresh = false) {
             if (obsoleteKeys.includes(achId)) return;
 
             const ach = activeAchievementsConfig[achId];
+            if (ach && ach.hidden) return; // ألقاب بتتوزع من غير شرط (زي لقب دوري الأبطال)
             const currentVal = currentUser[ach.metric] || 0;
             const targetVal = ach.target;
             const isCompleted = currentVal >= targetVal;
@@ -6105,6 +6137,7 @@ function loadAdminAnalyticsAndLogs(forceRefresh = false) {
         if (metric === 'passed_exams_count') return 'اختبار دراسي ناجح 🎓';
         if (metric === 'daily_streak') return 'أيام متتالية 🔥';
         if (metric === 'total_login_days') return 'أيام حضور إجمالية';
+        if (metric === 'cl_champion_count') return 'لقب دوري الأبطال 🏆';
         return metric;
     }
 
