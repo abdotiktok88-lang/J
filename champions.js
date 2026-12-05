@@ -1084,7 +1084,6 @@ function renderCLHallOfFame() {
                 </div>
                 <div class="cl-hall-name">${clEsc(r.name)}</div>
                 ${(typeof getTitleBadgeHtml === 'function') ? getTitleBadgeHtml(r.title || CL_PRIZES.champion.title, CL_PRIZES.champion.titleRarity) : ''}
-                <div class="cl-hall-sub">${clEsc(r.tournamentTitle || 'دوري أبطال الدفعة')}</div>
             </div>`).join('');
     }).catch(() => {
         box.innerHTML = '<div class="cl-hall-empty">تعذر تحميل قاعة الأبطال.</div>';
