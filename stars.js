@@ -271,13 +271,25 @@
             }
             return slot;
         }
-        host = document.getElementById('view-daily-challenge');
+        if (where === 'lb') {
+            host = document.getElementById('view-leaderboard');
+            slot = document.getElementById('stars-board-slot-lb');
+            if (!host) return null;
+            if (!slot || slot.parentElement !== host) {
+                slot = document.createElement('div');
+                slot.id = 'stars-board-slot-lb';
+                host.insertBefore(slot, host.firstChild);
+            }
+            return slot;
+        }
+        // لينك مختصر تحت أوائل التحدي نفسه، بيودي على اللوحة التراكمية
+        host = document.getElementById('dc-tab-live');
         if (!host) return null;
-        slot = document.getElementById('stars-board-slot-dc');
+        slot = document.getElementById('stars-dc-link');
         if (!slot || slot.parentElement !== host) {
             slot = document.createElement('div');
-            slot.id = 'stars-board-slot-dc';
-            host.insertBefore(slot, host.firstChild);
+            slot.id = 'stars-dc-link';
+            host.appendChild(slot);
         }
         return slot;
     }
@@ -364,19 +376,12 @@
         return h;
     }
 
-    function slimHtml() {
+    function linkHtml() {
         var my = myStars();
-        var rank = myRank();
-        var top = S.rows.slice(0, 3).map(function (r) {
-            return esc(String(r.name).split(' ')[0]) + ' ' + r.stars;
-        }).join(' • ');
         var h = '';
-        h += '<div class="auth-card" style="padding:10px 12px; margin-bottom:12px; border-color: rgba(212,175,55,0.4); background: linear-gradient(135deg, rgba(212,175,55,0.12), rgba(212,175,55,0.02));">';
-        h += '<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">';
-        h += '<div style="font-size:0.82rem; font-weight:900; color:var(--accent-gold);">★ ستارزي: ' + my + (rank ? ' <span style="font-size:0.7rem; color:var(--text-sub);">(المركز ' + rank + ')</span>' : '') + '</div>';
-        h += '<div id="stars-window-note" style="font-size:0.66rem; font-weight:800;">' + windowNoteHtml() + '</div>';
-        h += '</div>';
-        if (top) h += '<div style="font-size:0.68rem; color:var(--text-sub); font-weight:800; margin-top:5px;">أول 3: ' + top + '</div>';
+        h += '<div class="auth-card" onclick="window.starsOpenBoard && window.starsOpenBoard()" style="padding:10px 12px; margin-top:12px; cursor:pointer; border-color: rgba(212,175,55,0.4); background: rgba(212,175,55,0.06); display:flex; align-items:center; justify-content:space-between; gap:8px;">';
+        h += '<div style="font-size:0.8rem; font-weight:900; color:var(--accent-gold);">⭐ أوائل الستارز التراكمي</div>';
+        h += '<div style="font-size:0.74rem; font-weight:800; color:var(--text-sub);">ستارزي: ' + my + ' ←</div>';
         h += '</div>';
         return h;
     }
@@ -385,8 +390,10 @@
         if (!S.phone) return;
         var hub = ensureSlot('hub');
         if (hub) hub.innerHTML = cardHtml(false);
-        var dc = ensureSlot('dc');
-        if (dc) dc.innerHTML = slimHtml();
+        var lb = ensureSlot('lb');
+        if (lb) lb.innerHTML = cardHtml(false);
+        var link = ensureSlot('dcLink');
+        if (link) link.innerHTML = linkHtml();
     }
 
     function tick() {
@@ -400,6 +407,15 @@
         }
         el.textContent = fmtLeft(w.leftMs);
     }
+
+    window.starsOpenBoard = function () {
+        try {
+            if (typeof openLeaderboard === 'function') { openLeaderboard(); }
+            else if (typeof navigateTo === 'function') { navigateTo('view-leaderboard', 'لوحة المتصدرين', 'أبطال ورتب الدفعة'); }
+            if (typeof updateNavState === 'function') updateNavState('nav-leaderboard');
+        } catch (e) {}
+        setTimeout(function () { try { render(); } catch (e) {} }, 50);
+    };
 
     // ---------- التشغيل ----------
     function boot() {
