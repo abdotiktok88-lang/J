@@ -3363,6 +3363,7 @@
         <button class="cl-tab-btn active" onclick="switchCLTab('my-match', this)">⚔️ مباراتي</button>
         <button class="cl-tab-btn" onclick="switchCLTab('bracket', this)">🏆 شجرة البطولة</button>
         <button class="cl-tab-btn" onclick="switchCLTab('rules', this)">🏅 الجوائز</button>
+        <button class="cl-tab-btn" onclick="switchCLTab('hall', this)">🏛️ قاعة الأبطال</button>
     </div>
 
     <!-- تبويب 1: مباراتي / التسجيل -->
@@ -3378,13 +3379,60 @@
         <div id="cl-bracket-container" class="cl-bracket-scroll"></div>
     </div>
 
+    <!-- تبويب 4: قاعة أبطال المواسم -->
+    <div id="cl-tab-hall" class="cl-tab-content" style="display: none;">
+        <div class="auth-card cl-hall-wrap">
+            <div class="cl-hall-head">
+                <span class="cl-hall-crown">🏛️</span>
+                <div>
+                    <h4>قاعة أبطال دوري الأبطال</h4>
+                    <p>كل موسم بيحط اسمه هنا للأبد — منفصلة عن لوحة الشرف العامة</p>
+                </div>
+            </div>
+            <div id="cl-hall-container"></div>
+        </div>
+    </div>
+
     <!-- تبويب 3: الجوائز والقوانين -->
     <div id="cl-tab-rules" class="cl-tab-content" style="display: none;">
         <div class="auth-card" style="text-align: right; line-height: 1.7;">
             <h4 style="color: var(--accent-gold); margin-top: 0;">🏆 جوائز دوري أبطال الدفعة</h4>
-            <p style="font-size: 0.85rem; margin: 6px 0;">🥇 <b>البطل (المركز الأول):</b> لقب حصري <b>"بطل الأبطال 👑"</b> + <b>3000 XP</b> + <b>1500 عملة</b>.</p>
-            <p style="font-size: 0.85rem; margin: 6px 0;">🥈 <b>الوصيف (المركز الثاني):</b> <b>1500 XP</b> + <b>750 عملة</b>.</p>
-            <p style="font-size: 0.85rem; margin: 6px 0;">🥉 <b>نصف النهائي:</b> <b>750 XP</b> + <b>300 عملة</b>.</p>
+
+            <div class="cl-prize-card cl-prize-champion">
+                <div class="cl-prize-head"><span class="cl-prize-medal">🥇</span><span>البطل (المركز الأول)</span></div>
+                <div class="cl-prize-amounts">
+                    <span class="cl-prize-chip cl-chip-xp">5000 XP</span>
+                    <span class="cl-prize-chip cl-chip-coins">1000 عملة 🪙</span>
+                </div>
+                <div class="cl-prize-extra">
+                    <span class="cl-prize-label">اللقب الحصري</span>
+                    <span class="title-badge title-rarity-champion">👑 بطل الأبطال</span>
+                </div>
+                <div class="cl-prize-extra">
+                    <span class="cl-prize-label">الإطار الحصري</span>
+                    <span class="cl-frame-demo-wrap">
+                        <span class="cl-frame-demo">
+                            <span class="avatar-ring-frame ring-champions"><span class="rc-badge">🏆</span></span>
+                            <span class="cl-frame-demo-face">👤</span>
+                        </span>
+                        <span class="cl-frame-name">إطار الأبطال الأسطوري</span>
+                    </span>
+                </div>
+                <div class="cl-prize-extra">
+                    <span class="cl-prize-label">ومكان في</span>
+                    <span class="cl-prize-hall-chip">🏛️ قاعة الأبطال — الموسم</span>
+                </div>
+            </div>
+
+            <div class="cl-prize-card cl-prize-runner">
+                <div class="cl-prize-head"><span class="cl-prize-medal">🥈</span><span>الوصيف (المركز الثاني)</span></div>
+                <div class="cl-prize-amounts">
+                    <span class="cl-prize-chip cl-chip-xp">2000 XP</span>
+                    <span class="cl-prize-chip cl-chip-coins">500 عملة 🪙</span>
+                </div>
+            </div>
+
+            <p class="cl-prize-note">اللقب والإطار حصريين للبطل بس — مش بيتشروش من المتجر، وبيوصلوا مع الجايزة أوتوماتيك.</p>
             <hr style="border-color: var(--border-card); margin: 12px 0;">
             <h4 style="color: var(--accent-emerald); margin-top: 0;">📜 قوانين المواجهة المباشرة (Live)</h4>
             <ul style="font-size: 0.8rem; color: var(--text-sub); padding-right: 18px; margin: 0;">
@@ -3999,6 +4047,7 @@
         <!-- زرار توزيع الجوايز (مضمون بعد النهائي) -->
         <div style="background: var(--bg-primary); padding: 10px; border-radius: 12px; border: 1px solid var(--border-card); margin-bottom: 12px;">
             <button onclick="adminDistributeChampionsPrizes()" style="width: 100%; background: linear-gradient(135deg, #f59e0b, #d97706); color: #000; border: none; padding: 10px; border-radius: 8px; font-weight: 900; font-size: 0.85rem; cursor: pointer;">🏆 توزيع جوايز البطولة</button>
+            <div id="admin-cl-hall-status" style="margin-top: 8px; font-size: 0.76rem; font-weight: 800; color: var(--text-sub); text-align: center;">🏛️ قاعة الأبطال: ...</div>
         </div>
 
         <!-- إدارة المباريات (تحديد المواعيد + إضافة 11 سؤال لكل ماتش) -->
