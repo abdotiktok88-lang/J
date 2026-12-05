@@ -3379,3 +3379,281 @@
 @keyframes hbTwinkle { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
 @keyframes hbRise { from { transform: translateY(0); } to { transform: translateY(-50%); } }
 @media (prefers-reduced-motion: reduce) { .hb-bg i { animation: none !important; } }
+
+/* ================= جوايز دوري الأبطال + قاعة الأبطال + لقب وإطار البطل ================= */
+
+/* 1. لقب البطل الحصري (بريق ذهبي + أخضر) */
+.title-rarity-champion {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(135deg, #fff8d8 0%, #ffd700 32%, #b8860b 66%, #0f9d58 100%);
+    color: #201804;
+    border: 1px solid #fff3b0;
+    text-shadow: 0 1px 0 rgba(255,255,255,0.55);
+    box-shadow: 0 0 14px rgba(255,215,0,0.75), 0 0 26px rgba(16,185,129,0.35);
+    animation: championTitleShine 2.6s ease-in-out infinite alternate;
+}
+.title-rarity-champion::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 38%;
+    left: -60%;
+    background: linear-gradient(100deg, transparent, rgba(255,255,255,0.9), transparent);
+    transform: skewX(-18deg);
+    animation: championTitleSweep 3.4s ease-in-out infinite;
+}
+@keyframes championTitleShine {
+    from { box-shadow: 0 0 10px rgba(255,215,0,0.55); }
+    to   { box-shadow: 0 0 22px rgba(255,215,0,0.95), 0 0 34px rgba(16,185,129,0.45); }
+}
+@keyframes championTitleSweep {
+    0%   { left: -60%; }
+    55%  { left: 125%; }
+    100% { left: 125%; }
+}
+
+/* 2. إطار بطل الدوري (ذهبي + زمردي + لمعة دوارة + شارة كأس) */
+.ring-champions {
+    border: 4.5px solid transparent;
+    background: conic-gradient(from 0deg, #fff8d8, #ffd700, #b8860b, #0f9d58, #6ee7b7, #ffffff, #ffd700, #8a6d00, #fff8d8) border-box;
+    box-shadow: 0 0 22px rgba(255,215,0,0.95), 0 0 44px rgba(16,185,129,0.45), inset 0 0 12px rgba(255,255,255,0.35);
+    animation: rotateFrameRing 6s linear infinite, championsPulse 2.4s ease-in-out infinite alternate;
+}
+.ring-champions::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,215,0,0.55);
+    box-shadow: 0 0 16px rgba(255,215,0,0.55);
+    animation: championsHalo 2.8s ease-in-out infinite alternate;
+}
+.ring-champions::after {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: 50%;
+    background: conic-gradient(from 0deg, rgba(255,255,255,0) 0deg, rgba(255,255,255,0.95) 22deg, rgba(255,255,255,0) 55deg, rgba(255,255,255,0) 360deg);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+    mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+    animation: rotateFrameRing 2.8s linear infinite;
+}
+.ring-champions .rc-badge {
+    position: absolute;
+    bottom: -7px;
+    right: -5px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 28%, #fff8d8, #ffd700 55%, #a67c00);
+    box-shadow: 0 0 10px rgba(255,215,0,0.95), inset 0 -1px 2px rgba(0,0,0,0.35);
+    font-size: 10px;
+    line-height: 18px;
+    text-align: center;
+    z-index: 3;
+}
+@keyframes championsPulse {
+    from { filter: drop-shadow(0 0 6px rgba(255,215,0,0.75)); }
+    to   { filter: drop-shadow(0 0 18px rgba(255,215,0,1)) drop-shadow(0 0 26px rgba(16,185,129,0.7)); }
+}
+@keyframes championsHalo {
+    from { opacity: 0.45; transform: scale(0.99); }
+    to   { opacity: 1; transform: scale(1.04); }
+}
+
+/* 3. بطاقات الجوايز في تبويب الجوائز */
+.cl-prize-card {
+    border-radius: 16px;
+    padding: 12px 14px;
+    margin: 10px 0;
+    border: 1.5px solid var(--border-card);
+    background: var(--bg-primary);
+}
+.cl-prize-champion {
+    border-color: rgba(255,215,0,0.6);
+    background: linear-gradient(140deg, rgba(255,215,0,0.13) 0%, rgba(16,185,129,0.09) 100%);
+    box-shadow: 0 0 18px rgba(255,215,0,0.18);
+}
+.cl-prize-runner {
+    border-color: rgba(203,213,225,0.35);
+    background: linear-gradient(140deg, rgba(203,213,225,0.10) 0%, rgba(148,163,184,0.06) 100%);
+}
+.cl-prize-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.92rem;
+    font-weight: 900;
+    color: var(--text-main);
+}
+.cl-prize-champion .cl-prize-head { color: var(--accent-gold); }
+.cl-prize-medal { font-size: 1.15rem; }
+.cl-prize-amounts {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 9px 0 4px;
+}
+.cl-prize-chip {
+    font-size: 0.82rem;
+    font-weight: 900;
+    padding: 4px 11px;
+    border-radius: 10px;
+}
+.cl-chip-xp {
+    background: rgba(16,185,129,0.16);
+    color: #34d399;
+    border: 1px solid rgba(16,185,129,0.45);
+}
+.cl-chip-coins {
+    background: rgba(245,158,11,0.16);
+    color: #fbbf24;
+    border: 1px solid rgba(245,158,11,0.45);
+}
+.cl-prize-extra {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+}
+.cl-prize-label {
+    font-size: 0.76rem;
+    font-weight: 800;
+    color: var(--text-sub);
+}
+.cl-prize-hall-chip {
+    font-size: 0.78rem;
+    font-weight: 900;
+    padding: 3px 10px;
+    border-radius: 10px;
+    background: rgba(212,175,55,0.16);
+    border: 1px solid rgba(212,175,55,0.5);
+    color: var(--accent-gold);
+}
+.cl-prize-note {
+    font-size: 0.74rem;
+    color: var(--text-sub);
+    margin: 6px 0 0;
+    line-height: 1.6;
+}
+.cl-frame-demo-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+.cl-frame-demo {
+    position: relative;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: var(--bg-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+}
+.cl-frame-demo .avatar-ring-frame {
+    inset: -5px !important;
+    border-width: 3px;
+}
+.cl-frame-demo .rc-badge {
+    width: 14px;
+    height: 14px;
+    line-height: 14px;
+    font-size: 8px;
+    bottom: -5px;
+    right: -4px;
+}
+.cl-frame-demo-face {
+    font-size: 1.1rem;
+    opacity: 0.85;
+    z-index: 2;
+    position: relative;
+}
+.cl-frame-name {
+    font-size: 0.78rem;
+    font-weight: 900;
+    color: var(--accent-gold);
+}
+
+/* 4. قاعة أبطال المواسم */
+.cl-hall-wrap { text-align: right; }
+.cl-hall-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+.cl-hall-crown {
+    font-size: 1.8rem;
+    filter: drop-shadow(0 0 10px rgba(255,215,0,0.7));
+}
+.cl-hall-head h4 {
+    margin: 0 0 2px;
+    color: var(--accent-gold);
+    font-size: 1rem;
+}
+.cl-hall-head p {
+    margin: 0;
+    font-size: 0.72rem;
+    color: var(--text-sub);
+    line-height: 1.5;
+}
+.cl-hall-card {
+    position: relative;
+    border-radius: 18px;
+    padding: 14px 12px 12px;
+    margin-bottom: 12px;
+    text-align: center;
+    border: 1.5px solid rgba(255,215,0,0.55);
+    background: linear-gradient(150deg, rgba(255,215,0,0.14) 0%, rgba(16,185,129,0.08) 55%, rgba(0,0,0,0.25) 100%);
+    box-shadow: 0 8px 22px rgba(0,0,0,0.35), inset 0 0 22px rgba(255,215,0,0.08);
+    overflow: hidden;
+}
+.cl-hall-season {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    font-size: 0.68rem;
+    font-weight: 900;
+    color: #201804;
+    background: linear-gradient(135deg, #fff8d8, #ffd700 60%, #b8860b);
+    padding: 2px 9px;
+    border-radius: 9px;
+    box-shadow: 0 0 10px rgba(255,215,0,0.6);
+}
+.cl-hall-avatar {
+    width: 58px !important;
+    height: 58px !important;
+    margin: 6px auto 8px !important;
+}
+.cl-hall-name {
+    font-size: 0.95rem;
+    font-weight: 900;
+    color: #fff;
+    margin-bottom: 6px;
+}
+.cl-hall-sub {
+    font-size: 0.7rem;
+    color: var(--text-sub);
+    margin-top: 6px;
+}
+.cl-hall-empty {
+    text-align: center;
+    font-size: 0.8rem;
+    color: var(--text-sub);
+    padding: 22px 10px;
+    border: 1px dashed var(--border-card);
+    border-radius: 14px;
+    line-height: 1.7;
+}
+
+/* 5. لقب اللاعب في منصة التتويج والقائمة */
+.podium-title-badge {
+    transform: scale(0.85);
+    transform-origin: center;
+    margin-bottom: 2px;
+}
