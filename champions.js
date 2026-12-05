@@ -48,6 +48,7 @@ function switchCLTab(tabName, btnEl) {
     const target = document.getElementById(`cl-tab-${tabName}`);
     if (target) target.style.display = 'block';
     if (tabName === 'bracket') renderCLBracketTree();
+    if (tabName === 'hall') renderCLHallOfFame();
 }
 
 // الاستماع اللحظي لكل بيانات البطولة من Firebase (بدون Refresh)
@@ -67,6 +68,10 @@ function initChampionsRealtimeSync() {
             regCountEl.innerText = `${count} طالب`;
         }
         clAutoClaimMyPrize();
+        // الأدمن الأساسي: تسجيل بطل الموسم في قاعة الأبطال تلقائياً بعد التتويج (مرة واحدة)
+        if (currentUser && currentUser.phone === '01061032507') {
+            clRecordChampionsHallOfFame().then(ok => { if (ok) renderAdminCLHallStatus(); }).catch(() => {});
+        }
     };
     db.ref('champions_league').on('value', clSyncCallback);
 }
@@ -134,8 +139,12 @@ function renderCLStageBox() {
             <div class="cl-vs-card" style="border-color: #10b981;">
                 <div style="font-size: 3.5rem; margin-bottom: 6px;">👑🏆</div>
                 <div style="color: var(--accent-emerald); font-weight: 900; font-size: 0.85rem;">بطل ${clTournamentData.title}</div>
-                <img src="${champ.avatar || 'https://img.icons8.com/fluency/96/user-male.png'}" class="cl-player-avatar" style="width: 80px; height: 80px; margin: 10px auto; border-color: #10b981;">
+                <div class="avatar-box-wrapper" style="width: 80px; height: 80px; margin: 10px auto;">
+                    ${(typeof getAvatarFrameOverlayHtml === 'function') ? getAvatarFrameOverlayHtml(CL_PRIZES.champion.frame) : ''}
+                    <img src="${clSafeAvatar(champ.avatar)}" class="profile-avatar" style="width: 80px; height: 80px; border-color: #10b981;">
+                </div>
                 <h2 style="color: var(--accent-gold); margin: 4px 0;">${champ.name}</h2>
+                ${(typeof getTitleBadgeHtml === 'function') ? getTitleBadgeHtml(CL_PRIZES.champion.title, CL_PRIZES.champion.titleRarity) : ''}
                 <p style="color: #cbd5e1; font-size: 0.8rem;">ألف مبروك التتويج بلقب دوري أبطال الدفعة!</p>
             </div>`;
             return;
@@ -916,7 +925,7 @@ function finishCLMatchAndPromote(roundKey, matchId, winnerPhone, reason) {
                 champion: winnerObj,
                 runnerUp: loserObj || null,
                 prizes: {
-                    champion: { coins: clComputeChampionCoins(), xp: CL_PRIZES.champion.xp, frame: CL_PRIZES.champion.frame },
+                    champion: { coins: CL_PRIZES.champion.coins, xp: CL_PRIZES.champion.xp, frame: CL_PRIZES.champion.frame, title: CL_PRIZES.champion.title },
                     runnerUp: { coins: CL_PRIZES.runnerUp.coins, xp: CL_PRIZES.runnerUp.xp }
                 }
             });
@@ -934,20 +943,25 @@ function finishCLMatchAndPromote(roundKey, matchId, winnerPhone, reason) {
 }
 
 // ================= جوايز البطولة =================
-// الأسماء والقيم بتتغير من هنا بسهولة (كوينز البطل = كل رسوم الاشتراك المجموعة)
+// كل الأرقام واسم اللقب والإطار بيتغيروا من هنا وبس
 const CL_PRIZES = {
-    champion: { xp: 1000, frame: 'frame_ring_celestial' }, // البطل: كل الـpool + XP + إطار مميز
-    runnerUp: { coins: 500, xp: 250 }                       // الوصيف: جايزة ثابتة
+    champion: {
+        xp: 5000,                          // XP البطل
+        coins: 1000,                       // كوينز البطل (ثابتة — مفيش توزيع لفلوس الاشتراك)
+        frame: 'frame_ring_champions',     // الإطار الحصري
+        title: 'بطل الأبطال',              // اسم اللقب الحصري
+        titleRarity: 'champion'            // شكل اللقب (شوف getTitleBadgeHtml)
+    },
+    runnerUp: { coins: 500, xp: 2000 }     // الوصيف: جايزة ثابتة
 };
+
+// معرّف اللقب جوه منظومة الألقاب (بيتضاف لخزانة الألقاب بتاعة البطل)
+const CL_CHAMPION_TITLE_ID = 'cl_champion';
+// نود قاعة أبطال المواسم (منفصلة عن لوحة الشرف العامة)
+const CL_HALL_NODE = 'cl_hall_of_fame/seasons';
 
 function clTournamentId() {
     return String((clTournamentData && clTournamentData.createdAt) || 'current');
-}
-
-function clComputeChampionCoins() {
-    const fee = parseInt((clTournamentData && clTournamentData.entryFee) || 0);
-    const count = (clTournamentData && clTournamentData.participants) ? Object.keys(clTournamentData.participants).length : 0;
-    return fee * count;
 }
 
 function clGetFinalists() {
@@ -965,25 +979,116 @@ function clGetFinalists() {
 // توزيع جايزة مرة واحدة بس (علم الاستلام جوه نود اللاعب نفسه — idempotent)
 async function clClaimPrizeFor(phone, role) {
     const tid = clTournamentId();
-    const coins = (role === 'champion') ? clComputeChampionCoins() : CL_PRIZES.runnerUp.coins;
-    const xp = (role === 'champion') ? CL_PRIZES.champion.xp : CL_PRIZES.runnerUp.xp;
-    const claim = { role, coins, xp, at: firebase.database.ServerValue.TIMESTAMP };
-    if (role === 'champion' && CL_PRIZES.champion.frame) claim.frame = CL_PRIZES.champion.frame;
+    const p = (role === 'champion') ? CL_PRIZES.champion : CL_PRIZES.runnerUp;
+    const claim = { role, coins: p.coins, xp: p.xp, at: firebase.database.ServerValue.TIMESTAMP };
+    if (role === 'champion' && p.frame) claim.frame = p.frame;
+    if (role === 'champion' && p.title) claim.title = p.title;
     // بوابة ذرية: لو الجايزة اتوزعت قبل كده مترجعش false وميتكررش شي
     const gate = await db.ref('users/' + phone + '/clPrizeClaims/' + tid).transaction(c => c ? undefined : claim);
     if (!gate || !gate.committed) return false;
     try {
-        await db.ref('users/' + phone + '/coins').transaction(c => (typeof c === 'number' ? c : 0) + coins);
-        await db.ref('users/' + phone + '/xp').transaction(x => (typeof x === 'number' ? x : 0) + xp);
-        if (claim.frame) {
+        await db.ref('users/' + phone + '/coins').transaction(c => (typeof c === 'number' ? c : 0) + claim.coins);
+    } catch (e) {}
+    try {
+        await db.ref('users/' + phone + '/xp').transaction(x => (typeof x === 'number' ? x : 0) + claim.xp);
+    } catch (e) {}
+    if (claim.frame) {
+        try {
             await db.ref('users/' + phone + '/owned_frames').transaction(f => {
                 f = Array.isArray(f) ? f : [];
                 if (!f.includes(claim.frame)) f.push(claim.frame);
                 return f;
             });
-        }
-    } catch (e) {}
+        } catch (e) {}
+    }
+    if (role === 'champion') await clGrantChampionTitle(phone);
     return true;
+}
+
+// اللقب الحصري: بيتضاف لخزانة ألقاب البطل ويترتدى فوراً (نفس منظومة الألقاب في البروفايل)
+async function clGrantChampionTitle(phone) {
+    const p = CL_PRIZES.champion;
+    try {
+        await db.ref('users/' + phone + '/claimed_achievements').transaction(list => {
+            list = Array.isArray(list) ? list : [];
+            if (!list.includes(CL_CHAMPION_TITLE_ID)) list.push(CL_CHAMPION_TITLE_ID);
+            return list;
+        });
+    } catch (e) {}
+    try {
+        const upd = { active_title: p.title, active_title_rarity: p.titleRarity };
+        if (p.frame) upd.active_frame = p.frame; // يترتدى الإطار مع اللقب فوراً
+        await db.ref('users/' + phone).update(upd);
+    } catch (e) {}
+}
+
+// قاعة أبطال المواسم: تتسجل مرة واحدة بعد التوزيع (وبتشتغل لكل المواسم الجاية)
+async function clRecordChampionsHallOfFame() {
+    if (!currentUser || currentUser.phone !== '01061032507') return false;
+    if (!clTournamentData || clTournamentData.status !== 'finished' || !clTournamentData.champion) return false;
+    const champ = clTournamentData.champion;
+    if (!champ.phone) return false;
+    const tid = clTournamentId();
+    let committed = false;
+    try {
+        const res = await db.ref(CL_HALL_NODE).transaction(seasons => {
+            seasons = seasons || {};
+            const already = Object.keys(seasons).some(k => seasons[k] && String(seasons[k].tid) === String(tid));
+            if (already) return; // مسجل قبل كده — منكتبش تاني
+            const nums = Object.keys(seasons).map(n => parseInt(n, 10)).filter(n => !isNaN(n));
+            const nextSeason = nums.length ? Math.max.apply(null, nums) + 1 : 1;
+            seasons[String(nextSeason)] = {
+                season: nextSeason,
+                tid: String(tid),
+                phone: String(champ.phone),
+                name: String(champ.name || '').slice(0, 80),
+                avatar: String(champ.avatar || '').slice(0, 100000),
+                title: CL_PRIZES.champion.title,
+                tournamentTitle: String(clTournamentData.title || '').slice(0, 120),
+                at: Date.now()
+            };
+            return seasons;
+        });
+        committed = !!(res && res.committed);
+    } catch (e) { committed = false; }
+    return committed;
+}
+
+// عرض قاعة أبطال المواسم (تبويب مستقل جوه قسم دوري الأبطال)
+function renderCLHallOfFame() {
+    const box = document.getElementById('cl-hall-container');
+    if (!box) return;
+    if (!box.getAttribute('data-loaded')) box.innerHTML = '<div class="cl-hall-empty">جاري تحميل أبطال المواسم...</div>';
+    db.ref(CL_HALL_NODE).once('value').then(snap => {
+        const rows = [];
+        snap.forEach(c => {
+            const v = c.val();
+            if (!v || !v.name) return;
+            rows.push({
+                season: parseInt(v.season || c.key, 10) || 0,
+                name: v.name, avatar: v.avatar, title: v.title, tournamentTitle: v.tournamentTitle
+            });
+        });
+        rows.sort((a, b) => a.season - b.season);
+        box.setAttribute('data-loaded', '1');
+        if (!rows.length) {
+            box.innerHTML = '<div class="cl-hall-empty">لسه مفيش أبطال متسجلين. أول اسم هيتكتب هنا بعد التتويج 🏆</div>';
+            return;
+        }
+        box.innerHTML = rows.map(r => `
+            <div class="cl-hall-card">
+                <div class="cl-hall-season">الموسم ${r.season}</div>
+                <div class="avatar-box-wrapper cl-hall-avatar">
+                    ${(typeof getAvatarFrameOverlayHtml === 'function') ? getAvatarFrameOverlayHtml(CL_PRIZES.champion.frame) : ''}
+                    <img src="${clSafeAvatar(r.avatar)}" class="profile-avatar" loading="lazy">
+                </div>
+                <div class="cl-hall-name">${clEsc(r.name)}</div>
+                ${(typeof getTitleBadgeHtml === 'function') ? getTitleBadgeHtml(r.title || CL_PRIZES.champion.title, CL_PRIZES.champion.titleRarity) : ''}
+                <div class="cl-hall-sub">${clEsc(r.tournamentTitle || 'دوري أبطال الدفعة')}</div>
+            </div>`).join('');
+    }).catch(() => {
+        box.innerHTML = '<div class="cl-hall-empty">تعذر تحميل قاعة الأبطال.</div>';
+    });
 }
 
 // استلام تلقائي: أول ما البطل أو الوصيف يفتح التطبيق بعد النهائي
@@ -1018,8 +1123,28 @@ async function adminDistributeChampionsPrizes() {
             addedAt: Date.now()
         });
     } catch (e) {}
-    try { await db.ref('champions_league/prizesDistributed').set({ tid: clTournamentId(), champion: champPhone, runnerUp: runnerPhone, at: firebase.database.ServerValue.TIMESTAMP }); } catch (e) {}
+    const hallOk = await clRecordChampionsHallOfFame();
+    try { await db.ref('champions_league/prizesDistributed').set({ tid: clTournamentId(), champion: champPhone, runnerUp: runnerPhone, hallSeason: hallOk ? true : false, at: firebase.database.ServerValue.TIMESTAMP }); } catch (e) {}
+    renderAdminCLHallStatus();
     showTopToast((g1 || g2) ? '🏆 تم توزيع الجوايز بنجاح' : '✅ الجوايز كانت متوزعة قبل كده', 'success');
+}
+
+// حالة قاعة أبطال المواسم في لوحة الأدمن
+function renderAdminCLHallStatus() {
+    const el = document.getElementById('admin-cl-hall-status');
+    if (!el) return;
+    const tid = clTournamentId();
+    db.ref(CL_HALL_NODE).once('value').then(snap => {
+        let count = 0, mine = null;
+        snap.forEach(c => {
+            count++;
+            const v = c.val();
+            if (v && String(v.tid) === String(tid)) mine = v;
+        });
+        el.innerHTML = mine
+            ? `🏛️ قاعة الأبطال: <b style="color:#10b981;">الموسم ${mine.season} متسجل ✅</b> — ${clEsc(mine.name || '')}`
+            : `🏛️ قاعة الأبطال: ${count} موسم متسجل — الموسم الحالي لسه مش متسجل`;
+    }).catch(() => { el.innerText = '🏛️ قاعة الأبطال: تعذر القراءة'; });
 }
 
 // ================= 5. لوحة تحكم الأدمن =================
@@ -1028,6 +1153,7 @@ function openAdminChampionsManager() {
     openModal('modal-admin-cl');
     initChampionsRealtimeSync();
     renderAdminMatchesEditor();
+    renderAdminCLHallStatus();
 }
 
 function adminOpenCLRegistration() {
