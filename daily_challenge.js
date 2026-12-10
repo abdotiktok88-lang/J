@@ -1251,3 +1251,118 @@ function adminArchiveDC(id) {
         if (done) showTopToast('تم إنهاء التحدي ونقله للأرشيف بنجاح ✅', 'info');
     }).catch(() => showTopToast('تعذر إتمام العملية', 'error'));
 }
+
+// ============================================================================
+// 2.9.0 - فحص نسخة التطبيق والتحديث التلقائي الآمن + وقت السيرفر
+// ============================================================================
+// الفحص القديم (initGlobalFirebaseListeners في part1.js) كان بيعمل reload على أي اختلاف
+// في النسخة، وكان سبب لوب 30 نوفمبر. هنا بنستبدله بنسخة آمنة، والقديم بيتعطل تحت.
+// مهم للصيانة: رقم نسخة الكود بقى APP_VERSION_CODE هنا. لو رفعت نسخة جديدة:
+// غيّره هنا الأول، انشر، اتأكد إن الموقع بياخد الرقم الجديد، وبعدها غيّر app_version في الداتابيز.
+const APP_VERSION_CODE = "2.9.0";
+let appVersionPendingReload = null;
+let appVersionReloadBound = false;
+
+// الشاشات اللي ممنوع نعمل reload وإحنا واقفين عليها (ماتش / تحدٍ / كويز / امتحان)
+const APP_VERSION_BUSY_VIEWS = ['view-exam-player', 'view-quiz-game', 'view-penalty-arena', 'view-boss-bomb', 'view-boss-monster', 'view-battle-arena', 'view-ehbed-game', 'view-cl-arena', 'view-risk-game', 'view-time-challenge', 'view-daily-challenge', 'view-champions-league'];
+
+// مقارنة نسخ: "2.9.0" أحدث من "2.8.0"
+function appVersionCompare(a, b) {
+    const pa = String(a).trim().split('.');
+    const pb = String(b).trim().split('.');
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+        const x = parseInt(pa[i], 10) || 0;
+        const y = parseInt(pb[i], 10) || 0;
+        if (x !== y) return x > y ? 1 : -1;
+    }
+    return 0;
+}
+
+// هل الطالب في نص حاجة ما ينفعش نقطعها؟
+function appVersionIsBusy() {
+    try {
+        for (let i = 0; i < APP_VERSION_BUSY_VIEWS.length; i++) {
+            const el = document.getElementById(APP_VERSION_BUSY_VIEWS[i]);
+            if (el && el.classList.contains('active')) return true;
+        }
+        if (dcPlaying) return true;
+        if (typeof isClassicQuizActive !== 'undefined' && isClassicQuizActive) return true;
+        if (typeof isPenaltyGameActive !== 'undefined' && isPenaltyGameActive) return true;
+        if (typeof isLevelBossActive !== 'undefined' && isLevelBossActive) return true;
+        if (typeof clMatchListener !== 'undefined' && clMatchListener) return true;
+        if (typeof currentBattleId !== 'undefined' && currentBattleId) return true;
+        if (typeof currentEhbedRoomId !== 'undefined' && currentEhbedRoomId) return true;
+    } catch (e) {}
+    return false;
+}
+
+// التحديث: مرة واحدة بس لكل نسخة، ولما الصفحة تكون في المقدمة ومش في نص حاجة
+function appVersionScheduleReload(cloudVersion) {
+    try {
+        if (sessionStorage.getItem('app_reload_done_for') === cloudVersion) return;
+    } catch (e) { return; }
+    appVersionPendingReload = cloudVersion;
+    if (!appVersionReloadBound) {
+        appVersionReloadBound = true;
+        document.addEventListener('visibilitychange', appVersionTryReload);
+        window.addEventListener('focus', appVersionTryReload);
+    }
+    appVersionTryReload();
+}
+
+function appVersionTryReload() {
+    if (!appVersionPendingReload) return;
+    if (document.hidden) return;               // مش في المقدمة: نستنى لما يرجع
+    if (navigator.onLine === false) return;    // اتصال قطع: نسيب التطبيق شغال
+    if (appVersionIsBusy()) return;            // في نص ماتش/تحدي/كويز/امتحان: ممنوع
+    const v = appVersionPendingReload;
+    appVersionPendingReload = null;
+    try { sessionStorage.setItem('app_reload_done_for', v); } catch (e) {}
+    try {
+        if ('caches' in window) {
+            caches.keys().then(function(names) {
+                names.forEach(function(name) { caches.delete(name); });
+            }).catch(function() {});
+        }
+    } catch (e) {}
+    window.location.reload();
+}
+
+function initAppVersionGuard() {
+    // وقت السيرفر: عشان التحدي اليومي والبطولة ما يمشوش على ساعة الموبايل
+    db.ref('.info/serverTimeOffset').on('value', function(snap) {
+        try { serverTimeOffset = snap.val() || 0; } catch (e) {}
+    }, function() {});
+
+    db.ref('app_version').on('value', function(snapshot) {
+        if (!snapshot.exists()) return;
+        const cloudVersion = snapshot.val();
+        if (typeof cloudVersion !== 'string') return;
+        // بنعمل تحديث بس لو نسخة الداتابيز أحدث من اللي شغالة.
+        // لو الداتابيز أقدم (بين النشر ورفع الرقم) مفيش أي حاجة بتحصل، فمفيش loop.
+        if (appVersionCompare(cloudVersion, APP_VERSION_CODE) <= 0) return;
+        appVersionScheduleReload(cloudVersion);
+    }, function() { /* الاتصال قطع أو مفيش صلاحية: نسيب التطبيق شغال */ });
+}
+
+try { initAppVersionGuard(); } catch (e) { console.warn('initAppVersionGuard failed', e); }
+
+// تعطيل الفحص القديم لو لسه موجود في part1.js (كان بيعمل reload على أي اختلاف)
+try {
+    window.initGlobalFirebaseListeners = function () {
+        /* 2.9.0: اتستبدل بـ initAppVersionGuard في daily_challenge.js */
+    };
+} catch (e) {}
+
+// ربط تنظيف شاشة التحدي بكل تنقّل (بدل تعديل showViewSection نفسه)
+(function () {
+    const orig = window.showViewSection;
+    if (typeof orig !== 'function') return;
+    window.showViewSection = function (viewId) {
+        try {
+            if (viewId !== 'view-daily-challenge' && typeof dcCloseScreen === 'function') dcCloseScreen();
+        } catch (e) {}
+        return orig.apply(this, arguments);
+    };
+})();
