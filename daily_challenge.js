@@ -25,6 +25,7 @@ let dcMeta = {};            // بيانات خفيفة لكروت التحديا
 let dcMetaStarted = false;
 let dcAutoRewardTried = {};
 let dcOpenListener = null;
+let dcRenderTimer = null;
 let dcHubInterval = null;
 function dcPathFor(id) { return (!id || id === 'legacy') ? 'daily_challenge' : 'daily_challenges/' + id; }
 
@@ -41,12 +42,14 @@ function dcApplyLocalResult() {
 
 // إعادة تحميل التحدي مرة واحدة من السيرفر ثم إعادة الرسم
 function dcRefreshOnce() {
+    // 2.9.0: نقرأ قايمة المشاركين بس بدل عقدة التحدي كلها
     const rPath = dcCurrentPath;
-    return db.ref(rPath).once('value').then(snap => {
+    if (!rPath) return Promise.resolve();
+    return db.ref(rPath + '/participants').once('value').then(snap => {
         if (dcPlaying || rPath !== dcCurrentPath) return;
-        dcCurrentData = snap.exists() ? snap.val() : null;
+        if (dcCurrentData) dcCurrentData.participants = snap.val() || {};
         renderDailyChallengeScreen();
-    });
+    }).catch(() => {});
 }
 
 // تنظيف بيانات المشاركين قبل عرضها (حماية XSS)
@@ -115,7 +118,7 @@ function openDailyChallengeView() {
 
 // فتح شاشة التحدي المباشر في وضع القائمة: كروت صغيرة تحت بعض، كل كارت يفتح صفحة تحديه
 function dcOpenChallengesListScreen() {
-    if (dcOpenListener) { dcOpenListener.ref.off('value', dcOpenListener.fn); dcOpenListener = null; }
+    dcDetachListeners();
     dcCurrentPath = null;
     dcCurrentId = null;
     dcCurrentData = null;
@@ -143,7 +146,7 @@ function dcOpenChallenge(id) {
     if (typeof playClickSound === 'function') playClickSound();
     id = id || 'legacy';
     const path = dcPathFor(id);
-    if (dcOpenListener) { dcOpenListener.ref.off('value', dcOpenListener.fn); dcOpenListener = null; }
+    dcDetachListeners();
     dcCurrentPath = path;
     dcCurrentId = id;
     dcCurrentData = null;
@@ -158,14 +161,112 @@ function dcOpenChallenge(id) {
     btns.forEach((b, i) => b.classList.toggle('active', i === 0));
     const box = document.getElementById('dc-live-container');
     if (box) box.innerHTML = '<p style="text-align:center; color: var(--text-sub); font-size: 0.85rem; padding: 30px 0;">جاري تحميل التحدي... ⏳</p>';
-    const ref = db.ref(path);
-    const fn = snap => {
-        if (dcCurrentPath !== path) return;
+    // 2.9.0: قراءة واحدة للعقدة كاملة (العنوان + الأسئلة)، وبعدها مستمعات صغيرة:
+    // قايمة المشاركين + status + endAtMs. مفيش سحب للعقدة كلها مع كل تسليم.
+    const openPath = path;
+    db.ref(path).once('value').then(snap => {
+        if (dcCurrentPath !== openPath) return;
         dcCurrentData = snap.exists() ? snap.val() : null;
+        if (dcCurrentData && !dcCurrentData.participants) dcCurrentData.participants = {};
         renderDailyChallengeScreen();
+        if (dcCurrentData) dcAttachLiveListeners(openPath);
+    }).catch(() => {
+        if (dcCurrentPath !== openPath) return;
+        dcCurrentData = null;
+        renderDailyChallengeScreen();
+    });
+}
+
+// مستمعات خفيفة: المشاركين بس + الحالة + وقت النهاية
+function dcAttachLiveListeners(path) {
+    dcDetachListeners();
+    const refs = [];
+
+    const pRef = db.ref(path + '/participants');
+    const pFn = snap => {
+        if (dcCurrentPath !== path || !dcCurrentData) return;
+        dcCurrentData.participants = snap.val() || {};
+        dcApplyLocalResult();
+        dcScheduleRender();
     };
-    ref.on('value', fn, () => { if (dcCurrentPath === path) { dcCurrentData = null; renderDailyChallengeScreen(); } });
-    dcOpenListener = { ref: ref, fn: fn };
+    pRef.on('value', pFn, () => {});
+    refs.push({ ref: pRef, fn: pFn });
+
+    const sRef = db.ref(path + '/status');
+    const sFn = snap => {
+        if (dcCurrentPath !== path || !dcCurrentData) return;
+        dcCurrentData.status = snap.val();
+        dcScheduleRender();
+    };
+    sRef.on('value', sFn, () => {});
+    refs.push({ ref: sRef, fn: sFn });
+
+    const eRef = db.ref(path + '/endAtMs');
+    const eFn = snap => {
+        if (dcCurrentPath !== path || !dcCurrentData) return;
+        dcCurrentData.endAtMs = snap.val();
+        dcScheduleRender();
+    };
+    eRef.on('value', eFn, () => {});
+    refs.push({ ref: eRef, fn: eFn });
+
+    dcOpenListener = { refs: refs };
+}
+
+// فصل كل مستمعات شاشة التحدي
+function dcDetachListeners() {
+    if (!dcOpenListener) return;
+    try {
+        if (dcOpenListener.refs) {
+            dcOpenListener.refs.forEach(r => { try { r.ref.off('value', r.fn); } catch (e) {} });
+        } else if (dcOpenListener.ref && dcOpenListener.fn) {
+            dcOpenListener.ref.off('value', dcOpenListener.fn);
+        }
+    } catch (e) {}
+    dcOpenListener = null;
+}
+
+// رسم مؤجل: مرة كل 1.5 ثانية بالكتير بدل الرسم مع كل تحديث
+function dcScheduleRender() {
+    if (dcRenderTimer) return;
+    dcRenderTimer = setTimeout(() => {
+        dcRenderTimer = null;
+        try { renderDailyChallengeScreen(); } catch (e) {}
+    }, 1500);
+}
+
+// إغلاق الشاشة: نفصل المستمعات ونوقف المؤقت (بتتنادى من showViewSection في part1.js)
+function dcCloseScreen() {
+    if (dcRenderTimer) { clearTimeout(dcRenderTimer); dcRenderTimer = null; }
+    if (dcPlaying) {
+        // الطالب سايب الشاشة في نص اللعب: بنسجّل إجاباته اللي جاوبها (المحاولة محسوبة عليه من أول ما بدأ)
+        dcPlaying = false;
+        try { dcFinishPlay(); } catch (e) {}
+    }
+    dcDetachListeners();
+    dcStopLoop();
+    dcCurrentPath = null;
+    dcCurrentId = null;
+    dcLastPhase = null;
+}
+
+// صورة الطالب بتتجاب من users/<phone>/avatar وقت العرض (مش متخزنة جوه المشاركين)
+const dcAvatarCache = {};
+function dcAvatarFor(phone) {
+    const p = String(phone || '');
+    if (!p) return '';
+    if (Object.prototype.hasOwnProperty.call(dcAvatarCache, p)) return dcAvatarCache[p];
+    dcAvatarCache[p] = '';
+    try {
+        db.ref('users/' + p + '/avatar').once('value').then(s => {
+            const v = s.val();
+            if (typeof v === 'string' && v) {
+                dcAvatarCache[p] = v;
+                dcScheduleRender();
+            }
+        }).catch(() => {});
+    } catch (e) {}
+    return '';
 }
 
 // ===== بيانات كروت التحديات (خفيفة) =====
@@ -352,7 +453,7 @@ function dcTop10Html(dc) {
         html += `
         <div class="lb-item ${isMe ? 'is-me' : ''}" style="padding: 10px 12px; margin-bottom: 6px;">
             <div class="lb-rank" style="font-size: 1rem; width: 32px;">${medal}</div>
-            <img src="${dcSafeAvatar(p.avatar)}" style="width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 1.5px solid var(--accent-gold);">
+            <img src="${dcSafeAvatar(p.avatar || dcAvatarFor(p.phone))}" style="width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 1.5px solid var(--accent-gold);">
             <div class="lb-details">
                 <div class="lb-name" style="font-size: 0.88rem;">${dcEsc(p.name)} ${isMe ? '(أنت)' : ''}</div>
                 <div class="lb-badge" style="font-size: 0.7rem;">⏱️ الزمن: ${secText}</div>
@@ -479,7 +580,6 @@ function startDCPlay() {
         return {
             phone: currentUser.phone,
             name: currentUser.name || 'طالب',
-            avatar: currentUser.avatar || 'https://img.icons8.com/fluency/96/user-male.png',
             score: 0,
             totalTimeMs: 0,
             answeredCount: 0,
@@ -617,8 +717,7 @@ function dcFinishPlay() {
         phone: currentUser.phone,
         data: Object.assign({
             phone: currentUser.phone,
-            name: currentUser.name || 'طالب',
-            avatar: currentUser.avatar || 'https://img.icons8.com/fluency/96/user-male.png'
+            name: currentUser.name || 'طالب'
         }, finishData)
     };
     const pRef = db.ref(`${dcCurrentPath}/participants/${currentUser.phone}`);
@@ -1152,3 +1251,118 @@ function adminArchiveDC(id) {
         if (done) showTopToast('تم إنهاء التحدي ونقله للأرشيف بنجاح ✅', 'info');
     }).catch(() => showTopToast('تعذر إتمام العملية', 'error'));
 }
+
+// ============================================================================
+// 2.9.0 - فحص نسخة التطبيق والتحديث التلقائي الآمن + وقت السيرفر
+// ============================================================================
+// الفحص القديم (initGlobalFirebaseListeners في part1.js) كان بيعمل reload على أي اختلاف
+// في النسخة، وكان سبب لوب 30 نوفمبر. هنا بنستبدله بنسخة آمنة، والقديم بيتعطل تحت.
+// مهم للصيانة: رقم نسخة الكود بقى APP_VERSION_CODE هنا. لو رفعت نسخة جديدة:
+// غيّره هنا الأول، انشر، اتأكد إن الموقع بياخد الرقم الجديد، وبعدها غيّر app_version في الداتابيز.
+const APP_VERSION_CODE = "2.9.0";
+let appVersionPendingReload = null;
+let appVersionReloadBound = false;
+
+// الشاشات اللي ممنوع نعمل reload وإحنا واقفين عليها (ماتش / تحدٍ / كويز / امتحان)
+const APP_VERSION_BUSY_VIEWS = ['view-exam-player', 'view-quiz-game', 'view-penalty-arena', 'view-boss-bomb', 'view-boss-monster', 'view-battle-arena', 'view-ehbed-game', 'view-cl-arena', 'view-risk-game', 'view-time-challenge', 'view-daily-challenge', 'view-champions-league'];
+
+// مقارنة نسخ: "2.9.0" أحدث من "2.8.0"
+function appVersionCompare(a, b) {
+    const pa = String(a).trim().split('.');
+    const pb = String(b).trim().split('.');
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+        const x = parseInt(pa[i], 10) || 0;
+        const y = parseInt(pb[i], 10) || 0;
+        if (x !== y) return x > y ? 1 : -1;
+    }
+    return 0;
+}
+
+// هل الطالب في نص حاجة ما ينفعش نقطعها؟
+function appVersionIsBusy() {
+    try {
+        for (let i = 0; i < APP_VERSION_BUSY_VIEWS.length; i++) {
+            const el = document.getElementById(APP_VERSION_BUSY_VIEWS[i]);
+            if (el && el.classList.contains('active')) return true;
+        }
+        if (dcPlaying) return true;
+        if (typeof isClassicQuizActive !== 'undefined' && isClassicQuizActive) return true;
+        if (typeof isPenaltyGameActive !== 'undefined' && isPenaltyGameActive) return true;
+        if (typeof isLevelBossActive !== 'undefined' && isLevelBossActive) return true;
+        if (typeof clMatchListener !== 'undefined' && clMatchListener) return true;
+        if (typeof currentBattleId !== 'undefined' && currentBattleId) return true;
+        if (typeof currentEhbedRoomId !== 'undefined' && currentEhbedRoomId) return true;
+    } catch (e) {}
+    return false;
+}
+
+// التحديث: مرة واحدة بس لكل نسخة، ولما الصفحة تكون في المقدمة ومش في نص حاجة
+function appVersionScheduleReload(cloudVersion) {
+    try {
+        if (sessionStorage.getItem('app_reload_done_for') === cloudVersion) return;
+    } catch (e) { return; }
+    appVersionPendingReload = cloudVersion;
+    if (!appVersionReloadBound) {
+        appVersionReloadBound = true;
+        document.addEventListener('visibilitychange', appVersionTryReload);
+        window.addEventListener('focus', appVersionTryReload);
+    }
+    appVersionTryReload();
+}
+
+function appVersionTryReload() {
+    if (!appVersionPendingReload) return;
+    if (document.hidden) return;               // مش في المقدمة: نستنى لما يرجع
+    if (navigator.onLine === false) return;    // اتصال قطع: نسيب التطبيق شغال
+    if (appVersionIsBusy()) return;            // في نص ماتش/تحدي/كويز/امتحان: ممنوع
+    const v = appVersionPendingReload;
+    appVersionPendingReload = null;
+    try { sessionStorage.setItem('app_reload_done_for', v); } catch (e) {}
+    try {
+        if ('caches' in window) {
+            caches.keys().then(function(names) {
+                names.forEach(function(name) { caches.delete(name); });
+            }).catch(function() {});
+        }
+    } catch (e) {}
+    window.location.reload();
+}
+
+function initAppVersionGuard() {
+    // وقت السيرفر: عشان التحدي اليومي والبطولة ما يمشوش على ساعة الموبايل
+    db.ref('.info/serverTimeOffset').on('value', function(snap) {
+        try { serverTimeOffset = snap.val() || 0; } catch (e) {}
+    }, function() {});
+
+    db.ref('app_version').on('value', function(snapshot) {
+        if (!snapshot.exists()) return;
+        const cloudVersion = snapshot.val();
+        if (typeof cloudVersion !== 'string') return;
+        // بنعمل تحديث بس لو نسخة الداتابيز أحدث من اللي شغالة.
+        // لو الداتابيز أقدم (بين النشر ورفع الرقم) مفيش أي حاجة بتحصل، فمفيش loop.
+        if (appVersionCompare(cloudVersion, APP_VERSION_CODE) <= 0) return;
+        appVersionScheduleReload(cloudVersion);
+    }, function() { /* الاتصال قطع أو مفيش صلاحية: نسيب التطبيق شغال */ });
+}
+
+try { initAppVersionGuard(); } catch (e) { console.warn('initAppVersionGuard failed', e); }
+
+// تعطيل الفحص القديم لو لسه موجود في part1.js (كان بيعمل reload على أي اختلاف)
+try {
+    window.initGlobalFirebaseListeners = function () {
+        /* 2.9.0: اتستبدل بـ initAppVersionGuard في daily_challenge.js */
+    };
+} catch (e) {}
+
+// ربط تنظيف شاشة التحدي بكل تنقّل (بدل تعديل showViewSection نفسه)
+(function () {
+    const orig = window.showViewSection;
+    if (typeof orig !== 'function') return;
+    window.showViewSection = function (viewId) {
+        try {
+            if (viewId !== 'view-daily-challenge' && typeof dcCloseScreen === 'function') dcCloseScreen();
+        } catch (e) {}
+        return orig.apply(this, arguments);
+    };
+})();
