@@ -25,6 +25,7 @@ let dcMeta = {};            // بيانات خفيفة لكروت التحديا
 let dcMetaStarted = false;
 let dcAutoRewardTried = {};
 let dcOpenListener = null;
+let dcRenderTimer = null;
 let dcHubInterval = null;
 function dcPathFor(id) { return (!id || id === 'legacy') ? 'daily_challenge' : 'daily_challenges/' + id; }
 
@@ -41,12 +42,14 @@ function dcApplyLocalResult() {
 
 // إعادة تحميل التحدي مرة واحدة من السيرفر ثم إعادة الرسم
 function dcRefreshOnce() {
+    // 2.9.0: نقرأ قايمة المشاركين بس بدل عقدة التحدي كلها
     const rPath = dcCurrentPath;
-    return db.ref(rPath).once('value').then(snap => {
+    if (!rPath) return Promise.resolve();
+    return db.ref(rPath + '/participants').once('value').then(snap => {
         if (dcPlaying || rPath !== dcCurrentPath) return;
-        dcCurrentData = snap.exists() ? snap.val() : null;
+        if (dcCurrentData) dcCurrentData.participants = snap.val() || {};
         renderDailyChallengeScreen();
-    });
+    }).catch(() => {});
 }
 
 // تنظيف بيانات المشاركين قبل عرضها (حماية XSS)
@@ -115,7 +118,7 @@ function openDailyChallengeView() {
 
 // فتح شاشة التحدي المباشر في وضع القائمة: كروت صغيرة تحت بعض، كل كارت يفتح صفحة تحديه
 function dcOpenChallengesListScreen() {
-    if (dcOpenListener) { dcOpenListener.ref.off('value', dcOpenListener.fn); dcOpenListener = null; }
+    dcDetachListeners();
     dcCurrentPath = null;
     dcCurrentId = null;
     dcCurrentData = null;
@@ -143,7 +146,7 @@ function dcOpenChallenge(id) {
     if (typeof playClickSound === 'function') playClickSound();
     id = id || 'legacy';
     const path = dcPathFor(id);
-    if (dcOpenListener) { dcOpenListener.ref.off('value', dcOpenListener.fn); dcOpenListener = null; }
+    dcDetachListeners();
     dcCurrentPath = path;
     dcCurrentId = id;
     dcCurrentData = null;
@@ -158,14 +161,112 @@ function dcOpenChallenge(id) {
     btns.forEach((b, i) => b.classList.toggle('active', i === 0));
     const box = document.getElementById('dc-live-container');
     if (box) box.innerHTML = '<p style="text-align:center; color: var(--text-sub); font-size: 0.85rem; padding: 30px 0;">جاري تحميل التحدي... ⏳</p>';
-    const ref = db.ref(path);
-    const fn = snap => {
-        if (dcCurrentPath !== path) return;
+    // 2.9.0: قراءة واحدة للعقدة كاملة (العنوان + الأسئلة)، وبعدها مستمعات صغيرة:
+    // قايمة المشاركين + status + endAtMs. مفيش سحب للعقدة كلها مع كل تسليم.
+    const openPath = path;
+    db.ref(path).once('value').then(snap => {
+        if (dcCurrentPath !== openPath) return;
         dcCurrentData = snap.exists() ? snap.val() : null;
+        if (dcCurrentData && !dcCurrentData.participants) dcCurrentData.participants = {};
         renderDailyChallengeScreen();
+        if (dcCurrentData) dcAttachLiveListeners(openPath);
+    }).catch(() => {
+        if (dcCurrentPath !== openPath) return;
+        dcCurrentData = null;
+        renderDailyChallengeScreen();
+    });
+}
+
+// مستمعات خفيفة: المشاركين بس + الحالة + وقت النهاية
+function dcAttachLiveListeners(path) {
+    dcDetachListeners();
+    const refs = [];
+
+    const pRef = db.ref(path + '/participants');
+    const pFn = snap => {
+        if (dcCurrentPath !== path || !dcCurrentData) return;
+        dcCurrentData.participants = snap.val() || {};
+        dcApplyLocalResult();
+        dcScheduleRender();
     };
-    ref.on('value', fn, () => { if (dcCurrentPath === path) { dcCurrentData = null; renderDailyChallengeScreen(); } });
-    dcOpenListener = { ref: ref, fn: fn };
+    pRef.on('value', pFn, () => {});
+    refs.push({ ref: pRef, fn: pFn });
+
+    const sRef = db.ref(path + '/status');
+    const sFn = snap => {
+        if (dcCurrentPath !== path || !dcCurrentData) return;
+        dcCurrentData.status = snap.val();
+        dcScheduleRender();
+    };
+    sRef.on('value', sFn, () => {});
+    refs.push({ ref: sRef, fn: sFn });
+
+    const eRef = db.ref(path + '/endAtMs');
+    const eFn = snap => {
+        if (dcCurrentPath !== path || !dcCurrentData) return;
+        dcCurrentData.endAtMs = snap.val();
+        dcScheduleRender();
+    };
+    eRef.on('value', eFn, () => {});
+    refs.push({ ref: eRef, fn: eFn });
+
+    dcOpenListener = { refs: refs };
+}
+
+// فصل كل مستمعات شاشة التحدي
+function dcDetachListeners() {
+    if (!dcOpenListener) return;
+    try {
+        if (dcOpenListener.refs) {
+            dcOpenListener.refs.forEach(r => { try { r.ref.off('value', r.fn); } catch (e) {} });
+        } else if (dcOpenListener.ref && dcOpenListener.fn) {
+            dcOpenListener.ref.off('value', dcOpenListener.fn);
+        }
+    } catch (e) {}
+    dcOpenListener = null;
+}
+
+// رسم مؤجل: مرة كل 1.5 ثانية بالكتير بدل الرسم مع كل تحديث
+function dcScheduleRender() {
+    if (dcRenderTimer) return;
+    dcRenderTimer = setTimeout(() => {
+        dcRenderTimer = null;
+        try { renderDailyChallengeScreen(); } catch (e) {}
+    }, 1500);
+}
+
+// إغلاق الشاشة: نفصل المستمعات ونوقف المؤقت (بتتنادى من showViewSection في part1.js)
+function dcCloseScreen() {
+    if (dcRenderTimer) { clearTimeout(dcRenderTimer); dcRenderTimer = null; }
+    if (dcPlaying) {
+        // الطالب سايب الشاشة في نص اللعب: بنسجّل إجاباته اللي جاوبها (المحاولة محسوبة عليه من أول ما بدأ)
+        dcPlaying = false;
+        try { dcFinishPlay(); } catch (e) {}
+    }
+    dcDetachListeners();
+    dcStopLoop();
+    dcCurrentPath = null;
+    dcCurrentId = null;
+    dcLastPhase = null;
+}
+
+// صورة الطالب بتتجاب من users/<phone>/avatar وقت العرض (مش متخزنة جوه المشاركين)
+const dcAvatarCache = {};
+function dcAvatarFor(phone) {
+    const p = String(phone || '');
+    if (!p) return '';
+    if (Object.prototype.hasOwnProperty.call(dcAvatarCache, p)) return dcAvatarCache[p];
+    dcAvatarCache[p] = '';
+    try {
+        db.ref('users/' + p + '/avatar').once('value').then(s => {
+            const v = s.val();
+            if (typeof v === 'string' && v) {
+                dcAvatarCache[p] = v;
+                dcScheduleRender();
+            }
+        }).catch(() => {});
+    } catch (e) {}
+    return '';
 }
 
 // ===== بيانات كروت التحديات (خفيفة) =====
@@ -352,7 +453,7 @@ function dcTop10Html(dc) {
         html += `
         <div class="lb-item ${isMe ? 'is-me' : ''}" style="padding: 10px 12px; margin-bottom: 6px;">
             <div class="lb-rank" style="font-size: 1rem; width: 32px;">${medal}</div>
-            <img src="${dcSafeAvatar(p.avatar)}" style="width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 1.5px solid var(--accent-gold);">
+            <img src="${dcSafeAvatar(p.avatar || dcAvatarFor(p.phone))}" style="width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 1.5px solid var(--accent-gold);">
             <div class="lb-details">
                 <div class="lb-name" style="font-size: 0.88rem;">${dcEsc(p.name)} ${isMe ? '(أنت)' : ''}</div>
                 <div class="lb-badge" style="font-size: 0.7rem;">⏱️ الزمن: ${secText}</div>
@@ -479,7 +580,6 @@ function startDCPlay() {
         return {
             phone: currentUser.phone,
             name: currentUser.name || 'طالب',
-            avatar: currentUser.avatar || 'https://img.icons8.com/fluency/96/user-male.png',
             score: 0,
             totalTimeMs: 0,
             answeredCount: 0,
@@ -617,8 +717,7 @@ function dcFinishPlay() {
         phone: currentUser.phone,
         data: Object.assign({
             phone: currentUser.phone,
-            name: currentUser.name || 'طالب',
-            avatar: currentUser.avatar || 'https://img.icons8.com/fluency/96/user-male.png'
+            name: currentUser.name || 'طالب'
         }, finishData)
     };
     const pRef = db.ref(`${dcCurrentPath}/participants/${currentUser.phone}`);
