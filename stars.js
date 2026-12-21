@@ -201,7 +201,9 @@
     }
 
     function bindConfig(db) {
-        db.ref('settings/stars_config').on('value', function (snap) {
+        if (S.configRef) return;
+        S.configRef = db.ref('settings/stars_config');
+        S.configRef.on('value', function (snap) {
             S.cfg = snap.val() || null;
             syncParticipants();
             render();
@@ -229,8 +231,10 @@
         S.partRefs = {};
         try { if (S.indexRef) S.indexRef.off(); } catch (e) {}
         try { if (S.boardRef) S.boardRef.off(); } catch (e) {}
+        try { if (S.configRef) S.configRef.off(); } catch (e) {}
         S.indexRef = null;
         S.boardRef = null;
+        S.configRef = null;
     }
 
     // ---------- نافذة الوقت ----------
@@ -435,10 +439,16 @@
         ensureTab();
         if (!S.phone) return;
         var tab = ensureSlot('tab');
-        if (tab) tab.innerHTML = cardHtml(false);
+        if (!tab) return;
+        // لا رسم لتبويب مخفي؛ starsRenderTab يعيد الرسم عند فتحه
+        var view = tab.closest ? tab.closest('.view-section') : null;
+        if (view && !view.classList.contains('active')) return;
+        if (tab.offsetParent === null && tab.style.display === 'none') return;
+        tab.innerHTML = cardHtml(false);
     }
 
     function tick() {
+        if (typeof document !== 'undefined' && document.hidden) return;
         var el = document.getElementById('stars-countdown');
         if (!el) return;
         var w = windowInfo();
@@ -466,6 +476,7 @@
     function init() {
         if (S.bootTimer) return;
         S.bootTimer = setInterval(function () {
+            if (document.hidden) return;
             try { hookSwitchDCTab(); ensureTab(); enforceTab(); boot(); render(); } catch (e) {}
         }, 1500);
         S.tick = setInterval(function () { try { tick(); } catch (e) {} }, 1000);

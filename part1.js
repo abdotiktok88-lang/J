@@ -1,6 +1,48 @@
 // تنظيف أثر خاصية استرجاع آخر شاشة (اتشالت في 2.8.0) - يمسح المفتاح القديم من المتصفح
 try { localStorage.removeItem('last_view_state'); } catch (e) {}
 
+// ===== أدوات أمان/حماية عامة (مرحلة إصلاح 1) =====
+function escapeHtml(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+}
+// ترميز آمن لوسيط نصي داخل onclick="fn(decodeURIComponent('...'))" — encodeURIComponent وحده يترك ' كما هي
+function encArg(v) {
+    return encodeURIComponent(String(v == null ? '' : v)).replace(/'/g, '%27').replace(/\(/g, '%28').replace(/\)/g, '%29');
+}
+// روابط خارجية: http/https فقط
+function safeHttpUrl(v) {
+    const s = String(v == null ? '' : v).trim();
+    return /^https?:\/\/[^\s"'<>]+$/i.test(s) ? s : '';
+}
+// صور/أفاتار: https أو data:image أو مسار محلي نسبي بلا مخططات خطرة
+function safeImageUrl(v, fallback) {
+    const s = String(v == null ? '' : v).trim();
+    if (/^https:\/\/[^\s"'<>]+$/i.test(s)) return s;
+    if (/^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(s)) return s;
+    if (/^[A-Za-z0-9._~\/-]+$/.test(s) && s.indexOf('..') === -1) return s;
+    return fallback || 'https://img.icons8.com/fluency/96/user-male.png';
+}
+function safeParseJson(value, fallback) {
+    if (value == null || value === '') return (fallback !== undefined ? fallback : null);
+    try { return JSON.parse(value); } catch (e) { return (fallback !== undefined ? fallback : null); }
+}
+function clearAdminLocalCache() {
+    try {
+        ['cached_admin_users', 'cached_admin_codes', 'cached_admin_tickets'].forEach(function (k) {
+            try { localStorage.removeItem(k); } catch (e) {}
+        });
+    } catch (e) {}
+}
+function safeLocalSet(key, value) {
+    try { localStorage.setItem(key, value); return true; } catch (e) {
+        // الحصة ممتلئة غالبًا: امسح كاشات الأدمن الثقيلة وحاول مرة واحدة
+        clearAdminLocalCache();
+        try { localStorage.setItem(key, value); return true; } catch (e2) { return false; }
+    }
+}
+
 let cloudQuestionsCache = null;
 let ehbedQuestionsCache = null;
 
@@ -116,7 +158,7 @@ function submitFinaleFeedback() {
     if(typeof playClickSound === 'function') playClickSound();
     document.getElementById('btn-submit-feedback').innerText = 'جاري الإرسال... ⏳';
     
-    const cachedUser = JSON.parse(localStorage.getItem('cached_user_data') || '{}');
+    const cachedUser = safeParseJson(localStorage.getItem('cached_user_data'), {});
     const phone = localStorage.getItem('active_user_phone') || 'غير مسجل';
     const name = cachedUser.name || 'طالب غير معروف';
 
@@ -156,7 +198,7 @@ async function getQuestionsWithCache(dbNodeName) {
         if (localVersion == serverVersion) {
             const cachedString = localStorage.getItem('cache_' + dbNodeName);
             if (cachedString) {
-                return JSON.parse(cachedString);
+                return safeParseJson(cachedString, []);
             }
         }
 
@@ -197,13 +239,13 @@ async function getQuestionsWithCache(dbNodeName) {
         }
 
         // حفظ الداتا الجديدة ورقم الإصدار محلياً
-        localStorage.setItem('cache_' + dbNodeName, JSON.stringify(questionsArr));
-        localStorage.setItem('version_' + dbNodeName, serverVersion);
+        safeLocalSet('cache_' + dbNodeName, JSON.stringify(questionsArr));
+        safeLocalSet('version_' + dbNodeName, serverVersion);
 
         return questionsArr;
     } catch (error) {
         const cachedString = localStorage.getItem('cache_' + dbNodeName);
-        return cachedString ? JSON.parse(cachedString) : [];
+        return cachedString ? safeParseJson(cachedString, []) : [];
     }
 }
 
@@ -245,33 +287,19 @@ function incrementQuestionsVersion(dbNodeName) {
     }
 // ================= محرك مزامنة وقت السيرفر والتحديث التلقائي =================
 let serverTimeOffset = 0;
-const CURRENT_APP_VERSION = "2.8.0";
 
-// 👈 دي الدالة اللي هتشغلهم وقت ما نحب بس (نادينا عليها في الـ else فوق)
+// فحص النسخة والتحديث مسؤولية initAppVersionGuard في daily_challenge.js (بانر، لا reload صامت).
+// هنا مزامنة وقت السيرفر فقط — الفحص القديم الذي كان يعيد التحميل عند أي اختلاف حُذف نهائيًا.
 function initGlobalFirebaseListeners() {
     db.ref('.info/serverTimeOffset').on('value', function(snap) {
         serverTimeOffset = snap.val() || 0;
-    });
-
-    db.ref('app_version').on('value', (snapshot) => {
-        if (snapshot.exists()) {
-            const cloudVersion = snapshot.val();
-            if (cloudVersion !== CURRENT_APP_VERSION) {
-                if ('caches' in window) {
-                    caches.keys().then(names => {
-                        names.forEach(name => caches.delete(name));
-                    });
-                }
-                window.location.reload(true);
-            }
-        }
     });
 }
 
     // ================= دوال المنظم الأكاديمي والمنصة =================
     function openAcademicHub() {
     playClickSound();
-    localStorage.setItem('seen_acad_marker_tasks', Date.now().toString());
+    safeLocalSet('seen_acad_marker_tasks', Date.now().toString());
     navigateTo('view-academic-hub', 'المنظم الأكاديمي', 'المنصة والتكليفات والجداول');
     loadAcademicTasks();
     setTimeout(updateAcademicRedDots, 50);
@@ -280,7 +308,7 @@ function initGlobalFirebaseListeners() {
 function switchAcademicTab(tab) {
     playClickSound();
     if (['tasks', 'schedules', 'alerts'].includes(tab)) {
-        localStorage.setItem(`seen_acad_marker_${tab}`, Date.now().toString());
+        safeLocalSet(`seen_acad_marker_${tab}`, Date.now().toString());
     }
 
     ['tasks', 'schedules', 'exams', 'alerts'].forEach(t => {
@@ -308,14 +336,14 @@ function switchAcademicTab(tab) {
         const cachedTasks = localStorage.getItem('cached_academic_tasks_data');
 
         if (cachedTasks && cachedMarker === lastMarker) {
-            renderTasksToDOM(JSON.parse(cachedTasks), list);
+            renderTasksToDOM(safeParseJson(cachedTasks, {}), list);
             return;
         }
 
         db.ref('academic_tasks').once('value', snap => {
             const tasksObj = snap.exists() ? snap.val() : {};
-            localStorage.setItem('cached_academic_tasks_marker', lastMarker.toString());
-            localStorage.setItem('cached_academic_tasks_data', JSON.stringify(tasksObj));
+            safeLocalSet('cached_academic_tasks_marker', lastMarker.toString());
+            safeLocalSet('cached_academic_tasks_data', JSON.stringify(tasksObj));
             renderTasksToDOM(tasksObj, list);
         });
     });
@@ -336,18 +364,18 @@ function switchAcademicTab(tab) {
             const statusClass = isDone ? 'completed' : '';
             const statusText = isDone ? 'مكتمل ✅' : 'قيد الانتظار ⏳';
             const actionText = isDone ? 'إلغاء الإكمال ↩️' : 'تحديد كمكتمل ✔️';
-            const fileBtn = t.url ? `<a href="${t.url}" target="_blank" class="btn-task-file">عرض الملف 📂</a>` : '';
+            const safeTaskUrl = safeHttpUrl(t.url); const fileBtn = safeTaskUrl ? `<a href="${escapeHtml(safeTaskUrl)}" target="_blank" rel="noopener noreferrer" class="btn-task-file">عرض الملف 📂</a>` : '';
 
             html += `
-            <div class="academic-task-card ${statusClass}" id="task-card-${t.id}">
+            <div class="academic-task-card ${statusClass}" id="task-card-${escapeHtml(t.id)}">
                 <div class="task-header">
-                    <span class="task-subject">${t.subject}</span>
+                    <span class="task-subject">${escapeHtml(t.subject)}</span>
                     <span class="task-status-badge ${statusClass}">${statusText}</span>
                 </div>
-                <h4 class="task-title">${t.title}</h4>
-                <div class="task-deadline">⏳ آخر موعد: <b>${(t.deadline || '').replace('T', ' ')}</b></div>
+                <h4 class="task-title">${escapeHtml(t.title)}</h4>
+                <div class="task-deadline">⏳ آخر موعد: <b>${escapeHtml(String(t.deadline || '').replace('T', ' '))}</b></div>
                 <div class="task-actions">
-                    <button class="btn-toggle-task ${statusClass}" onclick="toggleTaskCompletion('${t.id}')">${actionText}</button>
+                    <button class="btn-toggle-task ${statusClass}" onclick="toggleTaskCompletion(decodeURIComponent('${encArg(t.id)}'))">${actionText}</button>
                     ${fileBtn}
                 </div>
             </div>`;
@@ -367,7 +395,7 @@ function renderTasksToDOM(tasksObj, list) {
         return;
     }
     let html = '';
-    const myCompletedTasks = (currentUser && currentUser.completed_tasks) ? currentUser.completed_tasks : JSON.parse(localStorage.getItem('completed_tasks_' + (currentUser ? currentUser.phone : 'guest')) || '[]');
+    const myCompletedTasks = (currentUser && currentUser.completed_tasks) ? currentUser.completed_tasks : safeParseJson(localStorage.getItem('completed_tasks_' + (currentUser ? currentUser.phone : 'guest')), []);
 
     Object.keys(tasksObj).forEach(taskId => {
         const task = tasksObj[taskId];
@@ -382,25 +410,25 @@ function renderTasksToDOM(tasksObj, list) {
         let badgeText = isDone ? 'تم التسليم بنجاح ✔️' : deadlineText;
 
         html += `
-        <div class="acad-glass-card ${isDone ? 'completed' : ''}" id="task-${taskId}">
+        <div class="acad-glass-card ${isDone ? 'completed' : ''}" id="task-${escapeHtml(taskId)}">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
                 <span class="pill-badge badge-subject">
-                    <img src="https://img.icons8.com/fluency/48/open-book.png" style="width: 14px;"> ${task.subject}
+                    <img src="https://img.icons8.com/fluency/48/open-book.png" style="width: 14px;"> ${escapeHtml(task.subject)}
                 </span>
                 <span class="${badgeClass}">${badgeText}</span>
             </div>
-            <h4 style="font-size: 0.96rem; margin-bottom: 12px; line-height: 1.5;">${task.title}</h4>
+            <h4 style="font-size: 0.96rem; margin-bottom: 12px; line-height: 1.5;">${escapeHtml(task.title)}</h4>
             <div style="display: flex; gap: 8px; align-items: center;">
-                ${task.url ? `
-                    <button class="btn-action-glow btn-download-file" onclick="window.open('${task.url}', '_blank')">
+                ${safeHttpUrl(task.url) ? `
+                    <button class="btn-action-glow btn-download-file" onclick="window.open(decodeURIComponent('${encArg(safeHttpUrl(task.url))}'), '_blank', 'noopener')">
                         <img src="https://img.icons8.com/fluency/48/google-drive--v2.png" style="width: 16px;"> تحميل الملف
                     </button>` : ''}
-                <button class="btn-action-glow btn-check-task ${isDone ? 'done' : ''}" style="flex: 1;" onclick="toggleTaskComplete('${taskId}')">
+                <button class="btn-action-glow btn-check-task ${isDone ? 'done' : ''}" style="flex: 1;" onclick="toggleTaskComplete(decodeURIComponent('${encArg(taskId)}'))">
                     <img src="https://img.icons8.com/fluency/48/${isDone ? 'checked-checkbox.png' : 'checkmark--v1.png'}" style="width: 16px;">
                     ${isDone ? 'تم الإنجاز بنجاح' : 'تحديد كـ مكتمل'}
                 </button>
                 ${currentUser && currentUser.phone === '01061032507' ? `
-                    <button class="admin-action-btn danger" style="padding: 7px 10px; border-radius: 10px;" onclick="adminDeleteTask('${taskId}')">
+                    <button class="admin-action-btn danger" style="padding: 7px 10px; border-radius: 10px;" onclick="adminDeleteTask(decodeURIComponent('${encArg(taskId)}'))">
                         <img src="https://img.icons8.com/fluency/48/delete-trash.png" style="width: 16px;">
                     </button>` : ''}
             </div>
@@ -425,7 +453,7 @@ function renderTasksToDOM(tasksObj, list) {
         }
         
         currentUser.completed_tasks = completed;
-        localStorage.setItem('completed_tasks_' + currentUser.phone, JSON.stringify(completed));
+        safeLocalSet('completed_tasks_' + currentUser.phone, JSON.stringify(completed));
         db.ref('users/' + currentUser.phone + '/completed_tasks').set(completed);
         
         loadAcademicTasks();
@@ -461,7 +489,7 @@ function renderTasksToDOM(tasksObj, list) {
         const onlineUrl = snap.val();
 
         if (onlineUrl && onlineUrl.trim() !== '') {
-            localStorage.setItem('cached_schedule_' + secKey, onlineUrl);
+            safeLocalSet('cached_schedule_' + secKey, onlineUrl);
             saveImageForOfflineUse(onlineUrl, secKey, secTitle, container);
         } else {
             showEmptySchedulePlaceholder(container);
@@ -482,7 +510,7 @@ function checkAndUpdateScheduleIfOnline(secKey, secTitle, container) {
         const latestUrl = snap.val();
         const currentCachedUrl = localStorage.getItem('cached_schedule_' + secKey);
         if (latestUrl && latestUrl !== currentCachedUrl) {
-            localStorage.setItem('cached_schedule_' + secKey, latestUrl);
+            safeLocalSet('cached_schedule_' + secKey, latestUrl);
             saveImageForOfflineUse(latestUrl, secKey, secTitle, container);
         }
     }).catch(() => {});
@@ -507,7 +535,7 @@ function saveImageForOfflineUse(url, secKey, secTitle, container) {
                 const base64data = reader.result;
                 try {
                     // حفظ ملف الصورة الفعلي في ذاكرة التخزين
-                    localStorage.setItem('offline_schedule_img_' + secKey, base64data);
+                    safeLocalSet('offline_schedule_img_' + secKey, base64data);
                 } catch (e) {
                     console.warn("حجم الصورة كبير على localStorage، سيتم الاعتماد على الكاش الافتراضي");
                 }
@@ -524,9 +552,9 @@ function saveImageForOfflineUse(url, secKey, secTitle, container) {
     function renderScheduleImage(container, src, title) {
     container.innerHTML = `
         <div style="width: 100%; display: flex; flex-direction: column; align-items: center;">
-            <img src="${src}" alt="${title}" style="width: 100%; max-height: 70vh; object-fit: contain; border-radius: 14px; box-shadow: 0 4px 20px rgba(0,0,0,0.3); background: var(--bg-primary);">
+            <img src="${escapeHtml(safeImageUrl(src, ''))}" alt="${escapeHtml(title)}" style="width: 100%; max-height: 70vh; object-fit: contain; border-radius: 14px; box-shadow: 0 4px 20px rgba(0,0,0,0.3); background: var(--bg-primary);">
             <div style="margin-top: 12px; display: flex; gap: 8px; width: 100%;">
-                <a href="${src}" download="${title}.jpg" class="admin-action-btn" style="flex: 1; text-align: center; text-decoration: none; padding: 10px; border-color: var(--accent-emerald); color: var(--accent-emerald);">حفظ في الاستوديو 💾</a>
+                <a href="${escapeHtml(safeImageUrl(src, ''))}" download="${escapeHtml(title)}.jpg" class="admin-action-btn" style="flex: 1; text-align: center; text-decoration: none; padding: 10px; border-color: var(--accent-emerald); color: var(--accent-emerald);">حفظ في الاستوديو 💾</a>
             </div>
         </div>
     `;
@@ -556,15 +584,15 @@ function saveImageForOfflineUse(url, secKey, secTitle, container) {
                         </span>
                         <span style="font-size: 0.72rem; color: var(--text-sub); font-weight: 700;">${safeDate}</span>
                     </div>
-                    <h4 style="color: var(--accent-gold) !important; font-size: 0.98rem; margin-bottom: 6px;">${a.title}</h4>
-                    <p style="font-size: 0.86rem; color: var(--text-main) !important; line-height: 1.6; margin-bottom: 10px;">${a.body}</p>
+                    <h4 style="color: var(--accent-gold) !important; font-size: 0.98rem; margin-bottom: 6px;">${escapeHtml(a.title)}</h4>
+                    <p style="font-size: 0.86rem; color: var(--text-main) !important; line-height: 1.6; margin-bottom: 10px;">${escapeHtml(a.body)}</p>
                     <div style="display: flex; gap: 8px; align-items: center;">
-                        ${a.url ? `
-                            <button class="btn-action-glow btn-download-file" style="flex: 1;" onclick="window.open('${a.url}', '_blank')">
+                        ${safeHttpUrl(a.url) ? `
+                            <button class="btn-action-glow btn-download-file" style="flex: 1;" onclick="window.open(decodeURIComponent('${encArg(safeHttpUrl(a.url))}'), '_blank', 'noopener')">
                                 <img src="https://img.icons8.com/fluency/48/link.png" style="width: 16px;"> فتح الرابط / المرفق
                             </button>` : ''}
                         ${currentUser && currentUser.phone === '01061032507' ? `
-                            <button class="admin-action-btn danger" style="padding: 7px 10px; border-radius: 10px;" onclick="adminDeleteCollegeAlert('${alertId}')">
+                            <button class="admin-action-btn danger" style="padding: 7px 10px; border-radius: 10px;" onclick="adminDeleteCollegeAlert(decodeURIComponent('${encArg(alertId)}'))">
                                 <img src="https://img.icons8.com/fluency/48/delete-trash.png" style="width: 16px;">
                             </button>` : ''}
                     </div>
@@ -655,20 +683,20 @@ function saveImageForOfflineUse(url, secKey, secTitle, container) {
             snap.forEach(c => {
                 const t = c.val();
                 const id = c.key;
-                const safeSub = encodeURIComponent(t.subject || '');
-                const safeTitle = encodeURIComponent(t.title || '');
-                const safeUrl = encodeURIComponent(t.url || '');
+                const safeSub = encArg(t.subject || '');
+                const safeTitle = encArg(t.title || '');
+                const safeUrl = encArg(t.url || '');
                 const deadline = t.deadline || '';
 
                 html += `
                 <div class="admin-item-card" style="padding: 8px 10px; margin-bottom: 4px;">
                     <div class="admin-item-info">
-                        <div class="admin-item-name" style="font-size: 0.82rem;">${t.subject} - ${t.title}</div>
-                        <div class="admin-item-sub" style="font-size: 0.7rem; direction: rtl; text-align: right;">⏳ التسليم: ${deadline.replace('T', ' ')}</div>
+                        <div class="admin-item-name" style="font-size: 0.82rem;">${escapeHtml(t.subject)} - ${escapeHtml(t.title)}</div>
+                        <div class="admin-item-sub" style="font-size: 0.7rem; direction: rtl; text-align: right;">⏳ التسليم: ${escapeHtml(String(deadline).replace('T', ' '))}</div>
                     </div>
                     <div style="display: flex; gap: 4px;">
-                        <button class="admin-action-btn" style="padding: 2px 8px; font-size: 0.7rem;" onclick="editAdminTask('${id}', '${safeSub}', '${safeTitle}', '${deadline}', '${safeUrl}')">تعديل ✏️</button>
-                        <button class="admin-action-btn danger" style="padding: 2px 8px; font-size: 0.7rem;" onclick="adminDeleteTask('${id}')">حذف 🗑️</button>
+                        <button class="admin-action-btn" style="padding: 2px 8px; font-size: 0.7rem;" onclick="editAdminTask(decodeURIComponent('${encArg(id)}'), '${safeSub}', '${safeTitle}', decodeURIComponent('${encArg(deadline)}'), '${safeUrl}')">تعديل ✏️</button>
+                        <button class="admin-action-btn danger" style="padding: 2px 8px; font-size: 0.7rem;" onclick="adminDeleteTask(decodeURIComponent('${encArg(id)}'))">حذف 🗑️</button>
                     </div>
                 </div>`;
             });
@@ -858,7 +886,7 @@ function saveImageForOfflineUse(url, secKey, secTitle, container) {
 
     function toggleMuteSound() {
         isMuted = !isMuted;
-        localStorage.setItem('app-sound-muted', isMuted);
+        safeLocalSet('app-sound-muted', isMuted);
         updateSoundUI();
         if (!isMuted) playClickSound();
     }
@@ -1010,7 +1038,7 @@ function closeBroadcastBanner() {
     
     // حفظ المعرّف فوراً بدون انتظار رد السيرفر
     if (currentActiveBroadcastId) {
-        localStorage.setItem('last_seen_broadcast', currentActiveBroadcastId);
+        safeLocalSet('last_seen_broadcast', currentActiveBroadcastId);
     }
 }
 
@@ -1035,8 +1063,8 @@ applyUserCustomTheme(localStorage.getItem('active_custom_theme'));
             const themeIcon = document.getElementById('theme-icon');
             if(themeIcon) themeIcon.innerText = theme === 'light' ? '🌙' : '☀️';
         }
-        localStorage.setItem('app-theme', theme);
-        localStorage.setItem('app_theme_preference', theme);
+        safeLocalSet('app-theme', theme);
+        safeLocalSet('app_theme_preference', theme);
     }
 
     (function loadSavedTheme() {
@@ -1195,18 +1223,21 @@ function openChallengesHub() {
             if (bottomNav && currentUser) bottomNav.style.display = 'flex';
         }
 
-        setTimeout(() => {
-            document.querySelectorAll('.view-section').forEach(sec => sec.style.display = 'none');
-            const nextSection = document.getElementById(viewId);
-            if (nextSection) {
-                nextSection.style.display = 'block';
-                
-                // 🚀 السطر السحري عشان الشاشة تفتح من فوق دايماً
-                window.scrollTo(0, 0); 
-                
-                setTimeout(() => nextSection.classList.add('active'), 20);
-            }
-        }, 100);
+        // تنقّل فوري بلا تأخير مصطنع: إخفاء الظاهر فقط وإظهار الهدف في نفس الإطار
+        document.querySelectorAll('.view-section').forEach(sec => { if (sec.id !== viewId) sec.style.display = 'none'; });
+        const nextSection = document.getElementById(viewId);
+        if (nextSection) {
+            nextSection.style.display = 'block';
+            window.scrollTo(0, 0);
+            requestAnimationFrame(() => {
+                nextSection.classList.add('active');
+                // رسم الشاشات الثقيلة عند فتحها فقط (لا مع كل تحديث بيانات)
+                try {
+                    if (viewId === 'view-stats' && typeof updateStatsUI === 'function') updateStatsUI();
+                    if (viewId === 'view-profile' && typeof currentUser !== 'undefined' && currentUser && typeof updateProfileUI === 'function') updateProfileUI();
+                } catch (e) {}
+            });
+        }
     }
 
     function updateHeader() {
@@ -1323,7 +1354,10 @@ function getAvatarFrameOverlayHtml(frameKey) {
 }
 
     // ================= تهيئة المستخدم =================
-    let currentUser = null; 
+    let currentUser = null;
+    let userDataListenerRef = null;
+    let userDataListenerPhone = null;
+    let sessionOnceFlags = {};
 let cachedFameData = null;
     let editSelectedAvatar = 'https://img.icons8.com/fluency/96/user-male.png';
 let hasCheckedDailyLoginSession = false;
@@ -1356,13 +1390,17 @@ let hasCheckedDailyLoginSession = false;
 
             if (cachedUserData) {
                 try {
-                    currentUser = JSON.parse(cachedUserData);
+                    currentUser = safeParseJson(cachedUserData, null);
                     updateProfileUI();
                 } catch (e) {}
             }
 
-            // استماع حي ولحظي لأي تغيير في بيانات ورصيد الطالب
-            db.ref('users/' + loggedInPhone).on('value', (snapshot) => {
+            // استماع حي ولحظي لأي تغيير في بيانات ورصيد الطالب (يُربط مرة واحدة لكل حساب)
+            if (userDataListenerRef && userDataListenerPhone === loggedInPhone) return;
+            if (userDataListenerRef) { try { userDataListenerRef.off(); } catch (e) {} }
+            userDataListenerPhone = loggedInPhone;
+            userDataListenerRef = db.ref('users/' + loggedInPhone);
+            userDataListenerRef.on('value', (snapshot) => {
                 if (snapshot.exists()) {
                     currentUser = snapshot.val();
                     if (currentUser) delete currentUser.password; // لا نحتفظ بالباسورد القديم في الذاكرة/الكاش
@@ -1382,18 +1420,23 @@ let hasCheckedDailyLoginSession = false;
                     if (currentUser.coins === undefined) currentUser.coins = 0;
                     if (currentUser.completed_tasks === undefined) currentUser.completed_tasks = [];
 
-                    localStorage.setItem('cached_user_data', JSON.stringify(currentUser));
+                    safeLocalSet('cached_user_data', JSON.stringify(currentUser));
 
                     updateProfileUI();
-                    updateStatsUI();
-                    initUserTicketRepliesListener();
+                    if (sessionOnceFlags.ticketsFor !== loggedInPhone) {
+                        sessionOnceFlags.ticketsFor = loggedInPhone;
+                        initUserTicketRepliesListener();
+                    }
                     listenToPersonalAlerts();
                     
                     // 👈 تفعيل مراقبة الشات والزر العائم والبادج لحظياً
                     if (typeof initRealtimeChatWatchers === 'function') initRealtimeChatWatchers();
 
-                    // 👈 تفعيل إشعارات الأندرويد / PWA الحقيقية بعد تأكيد تسجيل الدخول
-                    if (typeof setupAndroidPWAPushNotifications === 'function') setupAndroidPWAPushNotifications();
+                    // 👈 تفعيل إشعارات الأندرويد / PWA مرة واحدة لكل حساب (لا مع كل تحديث)
+                    if (sessionOnceFlags.fcmFor !== loggedInPhone) {
+                        sessionOnceFlags.fcmFor = loggedInPhone;
+                        if (typeof setupAndroidPWAPushNotifications === 'function') setupAndroidPWAPushNotifications();
+                    }
 
                     if (navHistory[navHistory.length - 1].viewId === 'view-auth') {
                         goHomeDirectly();
@@ -1428,7 +1471,7 @@ let hasCheckedDailyLoginSession = false;
 
     function finishOnboardingFlow() {
         playClickSound();
-        localStorage.setItem('seen_splash_v28', 'true');
+        safeLocalSet('seen_splash_v28', 'true');
         const onb = document.getElementById('full-onboarding-screen');
         onb.style.opacity = '0';
         setTimeout(() => {
@@ -1571,10 +1614,13 @@ function checkDailyLoginCloudSync() {
     document.getElementById('stat-quiz-correct').innerText = correct;
     document.getElementById('stat-quiz-accuracy').innerText = `${accuracy}% 🎯`;
 
+    const statsView = document.getElementById('view-stats');
+    if (!statsView || !statsView.classList.contains('active')) return;
+
     // 💡 1. جلب السجل المحلي وعرضه بدون أي طلبات للسيرفر
     const historyContainer = document.getElementById('local-stats-history-list');
     if (historyContainer) {
-        const localHistory = JSON.parse(localStorage.getItem('my_detailed_stats') || '[]');
+        const localHistory = safeParseJson(localStorage.getItem('my_detailed_stats'), []);
         if (localHistory.length === 0) {
             historyContainer.innerHTML = '<div class="eng-bento-card" style="padding: 15px; text-align: center;"><p style="font-size: 0.8rem; color: var(--text-sub); margin: 0;">لم تقم بإجراء أي اختبارات حتى الآن.</p></div>';
         } else {
@@ -1589,12 +1635,12 @@ function checkDailyLoginCloudSync() {
                     <div style="display: flex; align-items: center; gap: 10px;">
                         <span style="font-size: 1.4rem;">${icon}</span>
                         <div>
-                            <h4 style="font-size: 0.85rem; margin-bottom: 2px; color: var(--text-main);">${item.title}</h4>
-                            <span style="font-size: 0.7rem; color: var(--text-sub);">${item.date}</span>
+                            <h4 style="font-size: 0.85rem; margin-bottom: 2px; color: var(--text-main);">${escapeHtml(item.title)}</h4>
+                            <span style="font-size: 0.7rem; color: var(--text-sub);">${escapeHtml(item.date)}</span>
                         </div>
                     </div>
                     <div style="font-size: 1.1rem; font-weight: 900; color: ${color};">
-                        ${item.score}/${item.total}
+                        ${escapeHtml(item.score)}/${escapeHtml(item.total)}
                     </div>
                 </div>`;
             });
@@ -1605,7 +1651,7 @@ function checkDailyLoginCloudSync() {
     // 💡 2. جلب الأخطاء المحلية وعرضها في قسم "بنك الأخطاء"
     const mistakesContainer = document.getElementById('local-mistakes-history-list');
     if (mistakesContainer) {
-        const localMistakes = JSON.parse(localStorage.getItem('my_exam_mistakes') || '[]');
+        const localMistakes = safeParseJson(localStorage.getItem('my_exam_mistakes'), []);
         if (localMistakes.length === 0) {
             mistakesContainer.innerHTML = '<div class="eng-bento-card" style="padding: 15px; text-align: center;"><p style="font-size: 0.8rem; color: var(--text-sub); margin: 0;">ممتاز! لا توجد أخطاء مسجلة حالياً 🎉.</p></div>';
         } else {
@@ -1614,12 +1660,12 @@ function checkDailyLoginCloudSync() {
                 mistHtml += `
                 <div class="mistake-card" style="background: var(--bg-secondary); border: 1px solid var(--border-card); border-right: 4px solid #ef4444; border-radius: 12px; padding: 12px; margin-bottom: 8px; text-align: right;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                        <span style="font-size: 0.7rem; color: var(--text-sub); background: rgba(255,255,255,0.05); padding: 2px 6px; border-radius: 6px;">${m.subject} - ${m.examTitle}</span>
-                        <span style="font-size: 0.65rem; color: var(--text-sub);">${m.date}</span>
+                        <span style="font-size: 0.7rem; color: var(--text-sub); background: rgba(255,255,255,0.05); padding: 2px 6px; border-radius: 6px;">${escapeHtml(m.subject)} - ${escapeHtml(m.examTitle)}</span>
+                        <span style="font-size: 0.65rem; color: var(--text-sub);">${escapeHtml(m.date)}</span>
                     </div>
-                    <div class="mistake-q" style="font-size: 0.85rem; font-weight: 800; color: var(--text-main); margin-bottom: 6px;">${m.qText}</div>
-                    <div class="mistake-user-ans" style="font-size: 0.75rem; color: #ef4444; text-decoration: line-through; margin-bottom: 2px;">إجابتك: ${m.uAns}</div>
-                    <div class="mistake-correct-ans" style="font-size: 0.8rem; color: #10b981; font-weight: 900;">التصحيح: ${m.correct} ✅</div>
+                    <div class="mistake-q" style="font-size: 0.85rem; font-weight: 800; color: var(--text-main); margin-bottom: 6px;">${escapeHtml(m.qText)}</div>
+                    <div class="mistake-user-ans" style="font-size: 0.75rem; color: #ef4444; text-decoration: line-through; margin-bottom: 2px;">إجابتك: ${escapeHtml(m.uAns)}</div>
+                    <div class="mistake-correct-ans" style="font-size: 0.8rem; color: #10b981; font-weight: 900;">التصحيح: ${escapeHtml(m.correct)} ✅</div>
                 </div>`;
             });
             mistakesContainer.innerHTML = mistHtml;
@@ -1633,8 +1679,23 @@ function checkDailyLoginCloudSync() {
         openModal('modal-logout-confirm');
     }
 
+
+    // فصل كل مستمعات الجلسة وتصفير الحراس ومسح كاش الأدمن عند الخروج/تبديل الحساب
+    function teardownSessionListeners() {
+        try { if (userDataListenerRef) userDataListenerRef.off(); } catch (e) {}
+        userDataListenerRef = null;
+        userDataListenerPhone = null;
+        sessionOnceFlags = {};
+        hasCheckedDailyLoginSession = false;
+        clearAdminLocalCache();
+        try { if (typeof teardownChatAndAlerts === 'function') teardownChatAndAlerts(true); } catch (e) {}
+        try { if (typeof teardownAdminExamStats === 'function') teardownAdminExamStats(); } catch (e) {}
+        try { if (typeof detachChampionsSync === 'function') detachChampionsSync(); } catch (e) {}
+    }
+
     function confirmLogoutAction() {
         closeModal('modal-logout-confirm');
+        teardownSessionListeners();
         localStorage.removeItem('active_user_phone');
         localStorage.removeItem('cached_user_data');
         currentUser = null;
@@ -1729,8 +1790,8 @@ function checkDailyLoginCloudSync() {
                         };
 
                         return userRef.set(newUser).then(() => {
-                            localStorage.setItem('active_user_phone', phone);
-                            localStorage.setItem('cached_user_data', JSON.stringify(newUser));
+                            safeLocalSet('active_user_phone', phone);
+                            safeLocalSet('cached_user_data', JSON.stringify(newUser));
                             currentUser = newUser; 
                             updateProfileUI(); 
                             document.getElementById('main-bottom-nav').style.display = 'flex';
@@ -1818,8 +1879,8 @@ function checkDailyLoginCloudSync() {
     function completeLogin(foundUser) {
         const safeUser = { ...foundUser };
         delete safeUser.password; // لا نحتفظ بالباسورد في الذاكرة ولا في localStorage
-        localStorage.setItem('active_user_phone', safeUser.phone);
-        localStorage.setItem('cached_user_data', JSON.stringify(safeUser));
+        safeLocalSet('active_user_phone', safeUser.phone);
+        safeLocalSet('cached_user_data', JSON.stringify(safeUser));
         currentUser = safeUser;
         updateProfileUI();
         document.getElementById('login-password').value = '';
@@ -1914,10 +1975,10 @@ function checkDailyLoginCloudSync() {
     }
     
     function logoutUserLocally() {
+        teardownSessionListeners();
         localStorage.removeItem('active_user_phone');
         localStorage.removeItem('cached_user_data');
-        currentUser = null; 
-        hasCheckedDailyLoginSession = false; // 👈 ضيف السطر ده هنا
+        currentUser = null;
         document.getElementById('sidebar-avatar').src = 'https://img.icons8.com/fluency/96/user-male.png'; 
         document.getElementById('sidebar-name').innerText = 'غير مسجل';
         document.getElementById('sidebar-stats-box').style.display = 'none'; 
@@ -1990,15 +2051,15 @@ function checkDailyLoginCloudSync() {
         const boostersList = document.getElementById('store-list-boosters');
         if (!framesList || !profileList || !boostersList) return;
 
-        framesList.innerHTML = '';
-        profileList.innerHTML = '';
-        boostersList.innerHTML = '';
+        let framesHtml = '';
+        let profileHtml = '';
+        let boostersHtml = '';
 
         const ownedFrames = currentUser.owned_frames || [];
         const ownedHats = currentUser.owned_hats || [];
 
         if (currentUser.active_frame && currentUser.active_frame !== 'none') {
-            framesList.innerHTML += `
+            framesHtml += `
                 <div class="store-item" style="border-color: rgba(239, 68, 68, 0.3);">
                     <div class="store-item-details">
                         <div class="store-preview-circle">❌</div>
@@ -2013,7 +2074,7 @@ function checkDailyLoginCloudSync() {
         }
 
         if (currentUser.active_hat && currentUser.active_hat !== 'none') {
-            framesList.innerHTML += `
+            framesHtml += `
                 <div class="store-item" style="border-color: rgba(239, 68, 68, 0.3);">
                     <div class="store-item-details">
                         <div class="store-preview-circle">❌</div>
@@ -2034,16 +2095,16 @@ function checkDailyLoginCloudSync() {
             const meta = (fid === 'frame_ring_champions')
                 ? { name: 'إطار الأبطال الأسطوري 🏆', desc: 'حصري لبطل دوري الأبطال — مش بيتشري ولا بيتكرر' }
                 : { name: 'إطار حصري', desc: 'إطار حصري مش متاح في المتجر' };
-            framesList.innerHTML += `
+            framesHtml += `
                 <div class="store-item" style="border-color: rgba(255,215,0,0.55); background: linear-gradient(135deg, rgba(255,215,0,0.10), rgba(16,185,129,0.08));">
                     <div class="store-item-details">
                         <div class="store-preview-circle" style="position:relative;">${ringClass ? `<div class="avatar-ring-frame ${ringClass}"></div>` : ''}🏆</div>
                         <div class="store-item-info">
-                            <h4>${meta.name}</h4>
-                            <p>${meta.desc}</p>
+                            <h4>${escapeHtml(meta.name)}</h4>
+                            <p>${escapeHtml(meta.desc)}</p>
                         </div>
                     </div>
-                    ${isEq ? `<button class="store-btn active-item">مُرتدى الآن ✅</button>` : `<button class="store-btn owned-item" onclick="equipOwnedFrame('${fid}')">تفعيل الإطار 🔄</button>`}
+                    ${isEq ? `<button class="store-btn active-item">مُرتدى الآن ✅</button>` : `<button class="store-btn owned-item" onclick="equipOwnedFrame(decodeURIComponent('${encArg(fid)}'))">تفعيل الإطار 🔄</button>`}
                 </div>`;
         });
 
@@ -2092,8 +2153,8 @@ else if (itemId === 'theme_royal_gold') previewCircleHtml = `<div class="store-p
             if (itemId === 'booster_skip') countBadge = ` (لديك: ${currentUser.skipCount || 0})`;
 
             const priceDisplay = isSale ? 
-                `<div class="store-price-tag"><span class="store-old-price">${item.price}</span> <span>${activePrice} عملة 💸</span> <span class="store-limited-badge">${item.badgeText || 'عرض خاص'}</span></div>` : 
-                `<div class="store-price-tag"><span>${activePrice} عملة 💸</span></div>`;
+                `<div class="store-price-tag"><span class="store-old-price">${escapeHtml(item.price)}</span> <span>${escapeHtml(activePrice)} عملة 💸</span> <span class="store-limited-badge">${escapeHtml(item.badgeText || 'عرض خاص')}</span></div>` : 
+                `<div class="store-price-tag"><span>${escapeHtml(activePrice)} عملة 💸</span></div>`;
 
             let btnHtml = '';
 
@@ -2107,9 +2168,9 @@ else if (itemId === 'theme_royal_gold') previewCircleHtml = `<div class="store-p
                 if (isEquipped) {
                     btnHtml = `<button class="store-btn active-item">مُرتدى الآن ✅</button>`;
                 } else if (isOwned) {
-                    btnHtml = `<button class="store-btn owned-item" onclick="equipOwnedFrame('${itemId}')">تفعيل الإطار 🔄</button>`;
+                    btnHtml = `<button class="store-btn owned-item" onclick="equipOwnedFrame(decodeURIComponent('${encArg(itemId)}'))">تفعيل الإطار 🔄</button>`;
                 } else {
-                    btnHtml = `<button class="store-btn" onclick="directBuyItem('${itemId}', ${activePrice})">شراء الآن 🛍️</button>`;
+                    btnHtml = `<button class="store-btn" onclick="directBuyItem(decodeURIComponent('${encArg(itemId)}'), ${Number(activePrice) || 0})">شراء الآن 🛍️</button>`;
                 }
             } else if (itemId.startsWith('hat_')) {
                 const isEquipped = (currentUser.active_hat === itemId);
@@ -2118,9 +2179,9 @@ else if (itemId === 'theme_royal_gold') previewCircleHtml = `<div class="store-p
                 if (isEquipped) {
                     btnHtml = `<button class="store-btn active-item">مُرتدى الآن ✅</button>`;
                 } else if (isOwned) {
-                    btnHtml = `<button class="store-btn owned-item" onclick="equipOwnedHat('${itemId}')">ارتداء الإكسسوار 🔄</button>`;
+                    btnHtml = `<button class="store-btn owned-item" onclick="equipOwnedHat(decodeURIComponent('${encArg(itemId)}'))">ارتداء الإكسسوار 🔄</button>`;
                 } else {
-                    btnHtml = `<button class="store-btn" onclick="directBuyItem('${itemId}', ${activePrice})">شراء الآن 🛍️</button>`;
+                    btnHtml = `<button class="store-btn" onclick="directBuyItem(decodeURIComponent('${encArg(itemId)}'), ${Number(activePrice) || 0})">شراء الآن 🛍️</button>`;
                 }
             } else if (itemId === 'vip_profile') {
                 if (currentUser.owned_vip || currentUser.is_vip) {
@@ -2128,7 +2189,7 @@ else if (itemId === 'theme_royal_gold') previewCircleHtml = `<div class="store-p
                         `<button class="store-btn danger-toggle" onclick="toggleFeatureStatus('is_vip', false)">إلغاء التفعيل ❌</button>` : 
                         `<button class="store-btn owned-item" onclick="toggleFeatureStatus('is_vip', true)">تفعيل VIP 🔄</button>`;
                 } else {
-                    btnHtml = `<button class="store-btn" onclick="directBuyItem('${itemId}', ${activePrice})">شراء الآن 🛍️</button>`;
+                    btnHtml = `<button class="store-btn" onclick="directBuyItem(decodeURIComponent('${encArg(itemId)}'), ${Number(activePrice) || 0})">شراء الآن 🛍️</button>`;
                 }
             } else if (itemId === 'top_card') {
                 if (currentUser.owned_top_card || currentUser.has_top_card) {
@@ -2136,7 +2197,7 @@ else if (itemId === 'theme_royal_gold') previewCircleHtml = `<div class="store-p
                         `<button class="store-btn danger-toggle" onclick="toggleFeatureStatus('has_top_card', false)">إلغاء التفعيل ❌</button>` : 
                         `<button class="store-btn owned-item" onclick="toggleFeatureStatus('has_top_card', true)">تفعيل البطاقة 🔄</button>`;
                 } else {
-                    btnHtml = `<button class="store-btn" onclick="directBuyItem('${itemId}', ${activePrice})">شراء الآن 🛍️</button>`;
+                    btnHtml = `<button class="store-btn" onclick="directBuyItem(decodeURIComponent('${encArg(itemId)}'), ${Number(activePrice) || 0})">شراء الآن 🛍️</button>`;
                 }
             } else if (itemId === 'glow_name') {
                 if (currentUser.owned_glow_name || currentUser.has_glow_name) {
@@ -2144,7 +2205,7 @@ else if (itemId === 'theme_royal_gold') previewCircleHtml = `<div class="store-p
                         `<button class="store-btn danger-toggle" onclick="toggleFeatureStatus('has_glow_name', false)">إلغاء التفعيل ❌</button>` : 
                         `<button class="store-btn owned-item" onclick="toggleFeatureStatus('has_glow_name', true)">تفعيل اللمعان 🔄</button>`;
                 } else {
-                    btnHtml = `<button class="store-btn" onclick="directBuyItem('${itemId}', ${activePrice})">شراء الآن 🛍️</button>`;
+                    btnHtml = `<button class="store-btn" onclick="directBuyItem(decodeURIComponent('${encArg(itemId)}'), ${Number(activePrice) || 0})">شراء الآن 🛍️</button>`;
                 }
             } else if (itemId === 'user_bio') {
                 if (currentUser.owned_bio || currentUser.can_edit_bio) {
@@ -2152,10 +2213,10 @@ else if (itemId === 'theme_royal_gold') previewCircleHtml = `<div class="store-p
                         `<button class="store-btn danger-toggle" onclick="toggleFeatureStatus('can_edit_bio', false)">إخفاء البايو ❌</button>` : 
                         `<button class="store-btn owned-item" onclick="toggleFeatureStatus('can_edit_bio', true)">تفعيل البايو 🔄</button>`;
                 } else {
-                    btnHtml = `<button class="store-btn" onclick="directBuyItem('${itemId}', ${activePrice})">شراء الآن 🛍️</button>`;
+                    btnHtml = `<button class="store-btn" onclick="directBuyItem(decodeURIComponent('${encArg(itemId)}'), ${Number(activePrice) || 0})">شراء الآن 🛍️</button>`;
                 }
             } else if (itemId === 'freeze') {
-                btnHtml = currentUser.has_streak_freeze ? `<button class="store-btn active-item">مُفعل (لديك درع) ✅</button>` : `<button class="store-btn" onclick="directBuyItem('${itemId}', ${activePrice})">شراء الآن 🛍️</button>`;
+                btnHtml = currentUser.has_streak_freeze ? `<button class="store-btn active-item">مُفعل (لديك درع) ✅</button>` : `<button class="store-btn" onclick="directBuyItem(decodeURIComponent('${encArg(itemId)}'), ${Number(activePrice) || 0})">شراء الآن 🛍️</button>`;
             }
 else if (itemId.startsWith('theme_')) {
     const themeKey = itemId.replace('theme_', '');
@@ -2164,14 +2225,14 @@ else if (itemId.startsWith('theme_')) {
     const isActive = (currentUser.active_custom_theme === themeKey);
 
     if (isActive) {
-        btnHtml = `<button class="store-btn danger-toggle" onclick="toggleCustomTheme('${themeKey}')">إلغاء التفعيل ❌</button>`;
+        btnHtml = `<button class="store-btn danger-toggle" onclick="toggleCustomTheme(decodeURIComponent('${encArg(themeKey)}'))">إلغاء التفعيل ❌</button>`;
     } else if (isOwned) {
-        btnHtml = `<button class="store-btn owned-item" onclick="toggleCustomTheme('${themeKey}')">تفعيل المظهر ✨</button>`;
+        btnHtml = `<button class="store-btn owned-item" onclick="toggleCustomTheme(decodeURIComponent('${encArg(themeKey)}'))">تفعيل المظهر ✨</button>`;
     } else {
-        btnHtml = `<button class="store-btn" onclick="directBuyItem('${itemId}', ${activePrice})">شراء الآن 🛍️</button>`;
+        btnHtml = `<button class="store-btn" onclick="directBuyItem(decodeURIComponent('${encArg(itemId)}'), ${Number(activePrice) || 0})">شراء الآن 🛍️</button>`;
     }
 } else {
-                btnHtml = `<button class="store-btn" onclick="directBuyItem('${itemId}', ${activePrice})">شراء +1 🛍️</button>`;
+                btnHtml = `<button class="store-btn" onclick="directBuyItem(decodeURIComponent('${encArg(itemId)}'), ${Number(activePrice) || 0})">شراء +1 🛍️</button>`;
             }
 
             const cardHtml = `
@@ -2179,8 +2240,8 @@ else if (itemId.startsWith('theme_')) {
                     <div class="store-item-details">
                         ${previewCircleHtml}
                         <div class="store-item-info">
-                            <h4>${item.name}</h4>
-                            <p>${item.desc}${countBadge}</p>
+                            <h4>${escapeHtml(item.name)}</h4>
+                            <p>${escapeHtml(item.desc)}${escapeHtml(countBadge)}</p>
                             ${priceDisplay}
                         </div>
                     </div>
@@ -2188,10 +2249,13 @@ else if (itemId.startsWith('theme_')) {
                 </div>
             `;
 
-            if (item.category === 'frames') framesList.innerHTML += cardHtml;
-            else if (item.category === 'profile') profileList.innerHTML += cardHtml;
-            else if (item.category === 'boosters') boostersList.innerHTML += cardHtml;
+            if (item.category === 'frames') framesHtml += cardHtml;
+            else if (item.category === 'profile') profileHtml += cardHtml;
+            else if (item.category === 'boosters') boostersHtml += cardHtml;
         });
+        framesList.innerHTML = framesHtml;
+        profileList.innerHTML = profileHtml;
+        boostersList.innerHTML = boostersHtml;
     }
 
     function directBuyItem(itemId, cost) {
@@ -2282,7 +2346,7 @@ function applyUserCustomTheme(themeKey) {
     }
 
     document.documentElement.setAttribute('data-custom-theme', activeKey === 'classic' ? 'classic_vintage' : activeKey);
-    localStorage.setItem('active_custom_theme', activeKey === 'classic' ? 'classic_vintage' : activeKey);
+    safeLocalSet('active_custom_theme', activeKey === 'classic' ? 'classic_vintage' : activeKey);
 
     const isLight = document.documentElement.getAttribute('data-theme') === 'light' || 
                     document.body.classList.contains('light-mode') ||
@@ -2381,7 +2445,7 @@ function equipOwnedHat(hatKey) {
             applyUserCustomTheme(currentUser.active_custom_theme);
         }
 
-        const avatarSrc = currentUser.avatar || 'https://img.icons8.com/fluency/96/user-male.png';
+        const avatarSrc = safeImageUrl(currentUser.avatar);
         const xp = currentUser.xp || currentUser.points || 0;
         const coins = currentUser.coins || 0;
         const rnk = getUserRank(xp);
@@ -2481,8 +2545,11 @@ function equipOwnedHat(hatKey) {
 
         selectEditAvatar(avatarSrc, null, true);
         updateStatsUI();
-        renderStoreCatalog();
-        renderAchievementsTabUI();
+        const profileVisible = document.getElementById('view-profile') && document.getElementById('view-profile').classList.contains('active');
+        const storeVisible = profileVisible && document.getElementById('prof-section-store') && document.getElementById('prof-section-store').style.display !== 'none';
+        const badgesVisible = profileVisible && document.getElementById('prof-section-badges') && document.getElementById('prof-section-badges').style.display !== 'none';
+        if (storeVisible) renderStoreCatalog();
+        if (badgesVisible) renderAchievementsTabUI();
 
         // 👈 التعديل السحري هنا: لو أنت المطور الأساسي أو لو معاك صلاحيات مساعد أدمن، يظهرلك الزرار
         if (currentUser.phone === "01061032507" || (currentUser.admin_roles && currentUser.admin_roles.length > 0)) {
@@ -2492,6 +2559,22 @@ function equipOwnedHat(hatKey) {
         }
     }
 }
+
+    function copyStudentId() {
+        const id = (currentUser && currentUser.student_id) ? String(currentUser.student_id)
+            : (document.getElementById('display-student-id') || {}).innerText;
+        if (!id || id === '-----') { showTopToast('لا يوجد ID لنسخه بعد', 'error'); return; }
+        const done = () => showTopToast('تم نسخ الـ ID بنجاح 📋', 'success');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(id).then(done).catch(() => showTopToast('تعذر النسخ، الـ ID هو: ' + id, 'info'));
+        } else {
+            const ta = document.createElement('textarea');
+            ta.value = id; document.body.appendChild(ta); ta.select();
+            try { document.execCommand('copy'); done(); } catch (e) { showTopToast('الـ ID هو: ' + id, 'info'); }
+            ta.remove();
+        }
+        if (typeof playClickSound === 'function') playClickSound();
+    }
 
     function handleProfileClick() { closeSidebar(); if (currentUser) navigateTo('view-profile', 'الملف الشخصي', 'بيانات حسابك'); else showAuthGateDirectly(); }
 
@@ -2588,7 +2671,7 @@ function equipOwnedHat(hatKey) {
                 let updatedUser = { ...currentUser, phone: newPhone };
                 db.ref('users/' + newPhone).set(updatedUser).then(() => {
                     db.ref('users/' + currentUser.phone).remove();
-                    localStorage.setItem('active_user_phone', newPhone);
+                    safeLocalSet('active_user_phone', newPhone);
                     currentUser = updatedUser;
                     showTopToast('تم تغيير رقم الهاتف بنجاح!', 'success');
                     updateProfileUI();
@@ -2788,7 +2871,7 @@ function loadWalletHistoryUI() {
                 <div style="display: flex; align-items: center; gap: 10px;">
                     <span style="font-size: 1.3rem;">${icon}</span>
                     <div style="text-align: right;">
-                        <h4 style="font-size: 0.88rem; margin: 0; color: var(--text-main);">${item.title}</h4>
+                        <h4 style="font-size: 0.88rem; margin: 0; color: var(--text-main);">${escapeHtml(item.title)}</h4>
                         <span style="font-size: 0.7rem; color: var(--text-sub);">${timeStr}</span>
                     </div>
                 </div>
@@ -2957,7 +3040,7 @@ function loadWalletHistoryUI() {
 }
 
 // 1. تحميل البيانات مسبقاً وتخزينها محلياً
-let cachedLeaderboardData = JSON.parse(localStorage.getItem('local_top_10') || 'null');
+let cachedLeaderboardData = safeParseJson(localStorage.getItem('local_top_10'), null);
 
 // 2. عرض الليدربورد الذكي
 function renderLeaderboard() {
@@ -3015,26 +3098,26 @@ function buildLeaderboardDOM(usersArr, container) {
 
     top3.forEach((u, i) => {
         if (u) {
-            const avatar = u.avatar || 'https://img.icons8.com/fluency/96/user-male.png';
+            const avatar = safeImageUrl(u.avatar);
             const isMeBorder = (currentUser && (u.id === currentUser.phone || u.phone === currentUser.phone)) ? 'border-color: var(--accent-emerald);' : '';
-            const frameClass = u.active_frame && u.active_frame !== 'none' ? 'frame-' + u.active_frame.replace('frame_', '') : '';
+            const frameClass = u.active_frame && u.active_frame !== 'none' ? 'frame-' + String(u.active_frame).replace('frame_', '').replace(/[^A-Za-z0-9_-]/g, '') : '';
             const nameGlowClass = u.has_glow_name ? 'glow-name-effect' : '';
             const hasTopCardClass = u.has_top_card ? 'podium-animated-step' : '';
             const vipBadgePodium = u.is_vip ? verifiedGoldSvg : '';
-            const bioHtml = (u.can_edit_bio && u.bio) ? `<div class="podium-bio">"${u.bio}"</div>` : '';
+            const bioHtml = (u.can_edit_bio && u.bio) ? `<div class="podium-bio">"${escapeHtml(u.bio)}"</div>` : '';
             const hatHtml = typeof getHatHtml === 'function' ? getHatHtml(u.active_hat) : '';
             const frameOverlay = typeof getAvatarFrameOverlayHtml === 'function' ? getAvatarFrameOverlayHtml(u.active_frame) : '';
             const podiumTitleHtml = (u.active_title && u.active_title !== 'none') ? `<div class="podium-title-badge">${getTitleBadgeHtml(u.active_title, u.active_title_rarity)}</div>` : '';
 
             html += `
             <div class="podium-place ${hasTopCardClass}">
-                <div class="podium-name ${nameGlowClass}">${u.name ? u.name.split(' ')[0] : 'طالب'}${vipBadgePodium}</div>
+                <div class="podium-name ${nameGlowClass}">${escapeHtml(u.name ? String(u.name).split(' ')[0] : 'طالب')}${vipBadgePodium}</div>
                 ${podiumTitleHtml}
                 ${bioHtml}
-                <div class="podium-pts">${u.xp || 0} XP</div>
+                <div class="podium-pts">${escapeHtml(u.xp || 0)} XP</div>
                 <div class="avatar-box-wrapper">
                     ${hatHtml}${frameOverlay}
-                    <img src="${avatar}" class="profile-avatar ${frameClass}" style="${isMeBorder}" loading="lazy">
+                    <img src="${escapeHtml(avatar)}" class="profile-avatar ${frameClass}" style="${isMeBorder}" loading="lazy">
                 </div>
                 <div class="podium-step ${classes[i]}">${medals[i]}</div>
             </div>`;
@@ -3058,13 +3141,13 @@ function buildLeaderboardDOM(usersArr, container) {
         if (!u) continue;
         const actualRank = i + 1;
         const isMe = currentUser && (u.id === currentUser.phone || u.phone === currentUser.phone);
-        const avatar = u.avatar || 'https://img.icons8.com/fluency/96/user-male.png';
+        const avatar = safeImageUrl(u.avatar);
         const rankStr = typeof getUserRank === 'function' ? getUserRank(u.xp) : 'طالب';
-        const frameClass = u.active_frame && u.active_frame !== 'none' ? 'frame-' + u.active_frame.replace('frame_', '') : '';
+        const frameClass = u.active_frame && u.active_frame !== 'none' ? 'frame-' + String(u.active_frame).replace('frame_', '').replace(/[^A-Za-z0-9_-]/g, '') : '';
         const animatedCardClass = u.has_top_card ? 'animated-top-card' : '';
         const nameGlowClass = u.has_glow_name ? 'glow-name-effect' : '';
         const vipBadgeList = u.is_vip ? verifiedGoldSvg : '';
-        const bioText = (u.can_edit_bio && u.bio) ? `<span style="font-size: 0.72rem; color: var(--accent-gold); display: block; font-style: italic;">"${u.bio}"</span>` : '';
+        const bioText = (u.can_edit_bio && u.bio) ? `<span style="font-size: 0.72rem; color: var(--accent-gold); display: block; font-style: italic;">"${escapeHtml(u.bio)}"</span>` : '';
         const hatHtml = typeof getHatHtml === 'function' ? getHatHtml(u.active_hat) : '';
         const frameOverlay = typeof getAvatarFrameOverlayHtml === 'function' ? getAvatarFrameOverlayHtml(u.active_frame) : '';
         const listTitleHtml = (u.active_title && u.active_title !== 'none') ? `<div style="margin-top:2px;">${getTitleBadgeHtml(u.active_title, u.active_title_rarity)}</div>` : '';
@@ -3074,15 +3157,15 @@ function buildLeaderboardDOM(usersArr, container) {
             <div class="lb-rank">${actualRank}</div>
             <div class="avatar-box-wrapper">
                 ${hatHtml}${frameOverlay}
-                <img src="${avatar}" class="profile-avatar ${frameClass}" loading="lazy">
+                <img src="${escapeHtml(avatar)}" class="profile-avatar ${frameClass}" loading="lazy">
             </div>
             <div class="lb-details">
-                <div class="lb-name ${nameGlowClass}">${u.name ? u.name.split(' ').slice(0, 2).join(' ') : 'طالب'} ${isMe ? '(أنت)' : ''}${vipBadgeList}</div>
+                <div class="lb-name ${nameGlowClass}">${escapeHtml(u.name ? String(u.name).split(' ').slice(0, 2).join(' ') : 'طالب')} ${isMe ? '(أنت)' : ''}${vipBadgeList}</div>
                 <div class="lb-badge">${rankStr}</div>
                 ${listTitleHtml}
                 ${bioText}
             </div>
-            <div class="lb-points">${u.xp || 0}</div>
+            <div class="lb-points">${escapeHtml(u.xp || 0)}</div>
         </div>`;
     }
     html += '</div>';
@@ -3134,7 +3217,7 @@ function buildLeaderboardDOM(usersArr, container) {
     db.ref(`subject_files/${safeKey}/${currentActiveType}`).once('value').then((snapshot) => {
         if (snapshot.exists() && snapshot.val()) {
             const latestUrl = snapshot.val();
-            localStorage.setItem(cacheKey, latestUrl); // تحديث الكاش بالرابط الجديد
+            safeLocalSet(cacheKey, latestUrl); // تحديث الكاش بالرابط الجديد
             downloadBookFromDrive(latestUrl, `${currentActiveSubject}_${currentActiveType}.pdf`);
         } else if (cachedLink) {
             downloadBookFromDrive(cachedLink, `${currentActiveSubject}_${currentActiveType}.pdf`);
@@ -4014,7 +4097,7 @@ function checkHallOfFameStatus() {
 
     // الذاكرة الذكية لمنع التكرار
     function processSmartQuizDeck(allQuestions) {
-        let seenIds = JSON.parse(localStorage.getItem('user_seen_classic_' + currentUser.phone) || '[]');
+        let seenIds = safeParseJson(localStorage.getItem('user_seen_classic_' + currentUser.phone), []);
         let pool = allQuestions.filter(q => !seenIds.includes(q.id));
 
         if (pool.length < 5) {
@@ -4029,7 +4112,7 @@ function checkHallOfFameStatus() {
         activeQuizQuestions.forEach(q => {
             if (!seenIds.includes(q.id)) seenIds.push(q.id);
         });
-        localStorage.setItem('user_seen_classic_' + currentUser.phone, JSON.stringify(seenIds));
+        safeLocalSet('user_seen_classic_' + currentUser.phone, JSON.stringify(seenIds));
 
         currentQuizIndex = 0; 
         quizScoreCount = 0;
@@ -4071,16 +4154,16 @@ function checkHallOfFameStatus() {
                 <div style="display: flex; align-items: center; gap: 6px;">
                     ${hint5050Btn}
                     ${hintTimeBtn}
-                    <span style="color: var(--accent-gold); font-size: 0.78rem;">${qData.categoryName}</span>
+                    <span style="color: var(--accent-gold); font-size: 0.78rem;">${escapeHtml(qData.categoryName)}</span>
                 </div>
             </div>
             <div class="quiz-card">
                 <div id="quiz-timer" class="quiz-timer-box">⏱️ 15</div>
-                <h3 style="font-size: 1.1rem; margin-bottom: 20px; line-height: 1.5; color: var(--text-main);">${qData.q}</h3>
+                <h3 style="font-size: 1.1rem; margin-bottom: 20px; line-height: 1.5; color: var(--text-main);">${escapeHtml(qData.q)}</h3>
                 <div id="options-list" style="display: flex; flex-direction: column; gap: 8px;">`;
                 
         optionsWithIndices.forEach((opt, idx) => { 
-            html += `<button class="quiz-option-btn" data-correct="${opt.isCorrect}" onclick="handleQuizAnswer(this, ${opt.isCorrect})">${idx + 1}. ${opt.text}</button>`; 
+            html += `<button class="quiz-option-btn" data-correct="${opt.isCorrect}" onclick="handleQuizAnswer(this, ${opt.isCorrect ? 'true' : 'false'})">${idx + 1}. ${escapeHtml(opt.text)}</button>`; 
         });
         
         html += `</div>
@@ -4397,7 +4480,7 @@ const allTabs = ['users','analytics','academic','store','tickets','broadcast','b
             if (!select) return;
             select.innerHTML = '<option value="none">بدون ربط (مؤقت عام)</option>';
             if (snap.exists()) {
-                snap.forEach(c => { select.innerHTML += `<option value="${c.key}">تكليف: ${c.val().subject} - ${c.val().title}</option>`; });
+                snap.forEach(c => { select.innerHTML += `<option value="${escapeHtml(c.key)}">تكليف: ${escapeHtml(c.val().subject)} - ${escapeHtml(c.val().title)}</option>`; });
             }
         });
     }
@@ -4473,7 +4556,7 @@ function editSubAdminRoles(studentId, rolesJsonEscaped) {
     playClickSound();
     let currentRoles = [];
     try {
-        currentRoles = JSON.parse(decodeURIComponent(rolesJsonEscaped));
+        currentRoles = safeParseJson(decodeURIComponent(rolesJsonEscaped), []);
     } catch(e) {
         currentRoles = [];
     }
@@ -4513,20 +4596,20 @@ function loadSubAdminsList() {
     let html = '';
     subAdmins.forEach(admin => {
         const rolesAr = admin.admin_roles.map(r => roleNamesAr[r] || r).join('، '); 
-        const rolesJson = encodeURIComponent(JSON.stringify(admin.admin_roles));
+        const rolesJson = encArg(JSON.stringify(admin.admin_roles));
 
         html += `
         <div class="admin-item-card" style="flex-direction: column; align-items: flex-start; gap: 8px; border-color: var(--accent-highlight);">
             <div style="display: flex; justify-content: space-between; width: 100%; align-items: center;">
-                <span style="color: var(--accent-highlight); font-weight: 900; font-size: 0.95rem;">🛡️ ${admin.name}</span>
+                <span style="color: var(--accent-highlight); font-weight: 900; font-size: 0.95rem;">🛡️ ${escapeHtml(admin.name)}</span>
                 <div style="display: flex; gap: 6px;">
-                    <button class="admin-action-btn" style="padding: 3px 8px; font-size: 0.72rem; border-color: var(--accent-gold); color: var(--accent-gold);" onclick="editSubAdminRoles('${admin.student_id}', '${rolesJson}')">تعديل ✏️</button>
-                    <button class="admin-action-btn danger" style="padding: 3px 8px; font-size: 0.72rem;" onclick="removeSubAdmin('${admin.phone}')">سحب كلي ❌</button>
+                    <button class="admin-action-btn" style="padding: 3px 8px; font-size: 0.72rem; border-color: var(--accent-gold); color: var(--accent-gold);" onclick="editSubAdminRoles(decodeURIComponent('${encArg(admin.student_id)}'), decodeURIComponent('${encArg(rolesJson)}'))">تعديل ✏️</button>
+                    <button class="admin-action-btn danger" style="padding: 3px 8px; font-size: 0.72rem;" onclick="removeSubAdmin(decodeURIComponent('${encArg(admin.phone)}'))">سحب كلي ❌</button>
                 </div>
             </div>
-            <div style="font-size: 0.75rem; color: var(--text-sub);">ID: ${admin.student_id} | هاتف: ${admin.phone}</div>
+            <div style="font-size: 0.75rem; color: var(--text-sub);">ID: ${escapeHtml(admin.student_id)} | هاتف: ${escapeHtml(admin.phone)}</div>
             <div style="font-size: 0.8rem; color: var(--accent-gold); margin-top: 4px; line-height: 1.6; background: rgba(255,255,255,0.05); padding: 6px; border-radius: 8px; width: 100%;">
-                <b>الصلاحيات الحالية:</b> ${rolesAr}
+                <b>الصلاحيات الحالية:</b> ${escapeHtml(rolesAr)}
             </div>
         </div>`;
     });
@@ -4610,7 +4693,7 @@ function loadAdminCustomQuestions() {
             <div class="admin-item-card" style="flex-direction: column; align-items: flex-start; gap: 6px;">
                 <div style="display: flex; justify-content: space-between; width: 100%; align-items: center;">
                     <span class="card-badge" style="background: rgba(212, 175, 55, 0.15); color: var(--accent-gold);">${qData.category || 'عام'}</span>
-                    <button class="admin-action-btn danger" style="padding: 3px 8px; font-size: 0.72rem;" onclick="deleteCustomQuestion('${qId}')">حذف السؤال 🗑️</button>
+                    <button class="admin-action-btn danger" style="padding: 3px 8px; font-size: 0.72rem;" onclick="deleteCustomQuestion(decodeURIComponent('${encArg(qId)}'))">حذف السؤال 🗑️</button>
                 </div>
                 <div style="font-size: 0.9rem; font-weight: 800; color: var(--text-main);">❓ ${qData.q}</div>
                 <div style="font-size: 0.8rem; color: var(--accent-emerald); font-weight: 700;">✅ الإجابة الصحيحة: ${correctAns}</div>
@@ -4639,7 +4722,7 @@ function deleteCustomQuestion(qId) {
         // 1. لو مش ضاغط تحديث وموجود كاش محلي -> اقرأ من التليفون بصفر استهلاك
         if (!forceRefresh) {
             if (cachedUsers) {
-                adminAllUsersData = JSON.parse(cachedUsers);
+                adminAllUsersData = safeParseJson(cachedUsers, []);
                 renderAdminUsers(adminAllUsersData);
                 isAdminDataLoaded = true;
             } else {
@@ -4652,7 +4735,7 @@ function deleteCustomQuestion(qId) {
 
             const cachedCodes = localStorage.getItem('cached_admin_codes');
             if (cachedCodes) {
-                renderAdminCodes(JSON.parse(cachedCodes));
+                renderAdminCodes(safeParseJson(cachedCodes, []));
             }
             return;
         }
@@ -4667,7 +4750,7 @@ function deleteCustomQuestion(qId) {
             adminAllUsersData.sort((a, b) => ((b.xp || b.points || 0) - (a.xp || a.points || 0)));
             
             // حفظ نسخة أوفلاين في جهازك
-            localStorage.setItem('cached_admin_users', JSON.stringify(adminAllUsersData));
+            safeLocalSet('cached_admin_users', JSON.stringify(adminAllUsersData));
             renderAdminUsers(adminAllUsersData);
             isAdminDataLoaded = true;
             showTopToast('تم تحديث قائمة الطلاب بنجاح ✅', 'success');
@@ -4679,7 +4762,7 @@ function deleteCustomQuestion(qId) {
         db.ref('promo_codes').once('value').then((snap) => {
             let codesArr = [];
             snap.forEach(child => { codesArr.push({ code: child.key, ...child.val() }); });
-            localStorage.setItem('cached_admin_codes', JSON.stringify(codesArr));
+            safeLocalSet('cached_admin_codes', JSON.stringify(codesArr));
             renderAdminCodes(codesArr);
         });
     }
@@ -4690,21 +4773,21 @@ function deleteCustomQuestion(qId) {
         
         let html = '';
         usersArray.forEach(u => {
-            const frameClass = u.active_frame && u.active_frame !== 'none' ? 'frame-' + u.active_frame : '';
+            const frameClass = u.active_frame && u.active_frame !== 'none' ? 'frame-' + String(u.active_frame).replace(/[^A-Za-z0-9_-]/g, '') : '';
             const hatHtml = getHatHtml(u.active_hat);
             html += `
             <div class="admin-item-card">
                 <div class="avatar-box-wrapper" style="width: 40px; height: 40px; margin: 0;">
                     ${hatHtml}
-                    <img src="${u.avatar || 'https://img.icons8.com/fluency/96/user-male.png'}" class="profile-avatar ${frameClass}" style="width: 100%; height: 100%;">
+                    <img src="${escapeHtml(safeImageUrl(u.avatar))}" class="profile-avatar ${frameClass}" style="width: 100%; height: 100%;" loading="lazy" decoding="async">
                 </div>
                 <div class="admin-item-info">
-                    <div class="admin-item-name">${u.name} ${u.is_vip ? '👑' : ''}</div>
-                    <div class="admin-item-sub">${u.phone} | ID: ${u.student_id || 'بدون'} | ${u.coins || 0} 💸</div>
+                    <div class="admin-item-name">${escapeHtml(u.name)} ${u.is_vip ? '👑' : ''}</div>
+                    <div class="admin-item-sub">${escapeHtml(u.phone)} | ID: ${escapeHtml(u.student_id || 'بدون')} | ${escapeHtml(u.coins || 0)} 💸</div>
                 </div>
                 <div style="display: flex; gap: 6px; flex-direction: column;">
-                    <button class="admin-action-btn" style="padding: 4px 8px; font-size: 0.7rem; border-color: var(--accent-highlight); color: var(--accent-highlight);" onclick="openAdminUserDetails('${u.id}')">التفاصيل 👁️</button>
-                    <button class="admin-action-btn" style="padding: 4px 8px; font-size: 0.7rem;" onclick="openEditPointsModal('${u.id}', '${u.name}', ${u.xp || u.points || 0}, ${u.coins || 0})">
+                    <button class="admin-action-btn" style="padding: 4px 8px; font-size: 0.7rem; border-color: var(--accent-highlight); color: var(--accent-highlight);" onclick="openAdminUserDetails(decodeURIComponent('${encArg(u.id)}'))">التفاصيل 👁️</button>
+                    <button class="admin-action-btn" style="padding: 4px 8px; font-size: 0.7rem;" onclick="openEditPointsModal(decodeURIComponent('${encArg(u.id)}'), decodeURIComponent('${encArg(u.name || '')}'), ${Number(u.xp || u.points || 0) || 0}, ${Number(u.coins || 0) || 0})">
                         تعديل ✏️
                     </button>
                 </div>
@@ -4718,7 +4801,7 @@ function openAdminUserDetails(userId) {
         const u = adminAllUsersData.find(user => user.id === userId);
         if(!u) return;
 
-        document.getElementById('admin-det-avatar').src = u.avatar || 'https://img.icons8.com/fluency/96/user-male.png';
+        document.getElementById('admin-det-avatar').src = safeImageUrl(u.avatar);
         document.getElementById('admin-det-name').innerText = u.name;
         document.getElementById('admin-det-phone').innerText = u.phone;
         document.getElementById('admin-det-email').innerText = u.email || 'غير مسجل';
@@ -4783,7 +4866,7 @@ function openAdminUserDetails(userId) {
     const cachedTickets = localStorage.getItem('cached_admin_tickets');
 
     if (cachedTickets && !forceRefresh) {
-        renderAdminTicketsDOM(JSON.parse(cachedTickets), container);
+        renderAdminTicketsDOM(safeParseJson(cachedTickets, []), container);
     } else {
         if(forceRefresh) container.innerHTML = '<p style="text-align: center;">جاري التحديث...</p>';
         db.ref('user_tickets').once('value', (snap) => {
@@ -4791,7 +4874,7 @@ function openAdminUserDetails(userId) {
             if(snap.exists()) {
                 snap.forEach(child => { tickets.push({ id: child.key, ...child.val() }); });
             }
-            localStorage.setItem('cached_admin_tickets', JSON.stringify(tickets));
+            safeLocalSet('cached_admin_tickets', JSON.stringify(tickets));
             renderAdminTicketsDOM(tickets, container);
             if(forceRefresh) showTopToast('تم تحديث التذاكر بنجاح ✅', 'success');
         });
@@ -4808,14 +4891,14 @@ function renderAdminTicketsDOM(ticketsArr, container) {
         html += `
         <div class="admin-item-card" style="flex-direction: column; align-items: flex-start; gap: 8px;">
             <div style="display: flex; justify-content: space-between; width: 100%; align-items: center;">
-                <span class="card-badge" style="background: ${t.type === 'مشكلة' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(212, 175, 55, 0.2)'}; color: ${t.type === 'مشكلة' ? '#ef4444' : 'var(--accent-gold)'}; font-size: 0.75rem;">${t.type}</span>
+                <span class="card-badge" style="background: ${t.type === 'مشكلة' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(212, 175, 55, 0.2)'}; color: ${t.type === 'مشكلة' ? '#ef4444' : 'var(--accent-gold)'}; font-size: 0.75rem;">${escapeHtml(t.type)}</span>
                 <span style="font-size: 0.75rem; color: var(--text-sub);">${new Date(t.sentAt).toLocaleDateString('ar-EG')}</span>
             </div>
-            <h4 style="color: var(--text-main); font-size: 0.95rem;">${t.title}</h4>
-            <p style="font-size: 0.85rem; color: var(--text-sub); line-height: 1.5;">${t.desc}</p>
+            <h4 style="color: var(--text-main); font-size: 0.95rem;">${escapeHtml(t.title)}</h4>
+            <p style="font-size: 0.85rem; color: var(--text-sub); line-height: 1.5;">${escapeHtml(t.desc)}</p>
             <div style="display: flex; justify-content: space-between; width: 100%; align-items: center; margin-top: 4px; border-top: 1px dashed var(--border-card); padding-top: 6px;">
-                <span style="font-size: 0.75rem; color: var(--accent-gold);">من: ${t.senderName} (${t.senderPhone})</span>
-                <button class="admin-action-btn danger" style="padding: 2px 8px; font-size: 0.7rem;" onclick="deleteTicket('${t.id}')">حذف 🗑️</button>
+                <span style="font-size: 0.75rem; color: var(--accent-gold);">من: ${escapeHtml(t.senderName)} (${escapeHtml(t.senderPhone)})</span>
+                <button class="admin-action-btn danger" style="padding: 2px 8px; font-size: 0.7rem;" onclick="deleteTicket(decodeURIComponent('${encArg(t.id)}'))">حذف 🗑️</button>
             </div>
         </div>`;
     });
@@ -5044,13 +5127,13 @@ function renderAdminCodes(codesArray) {
         html += `
         <div class="admin-item-card">
             <div class="admin-item-info">
-                <div class="admin-item-name" style="color: var(--accent-gold); letter-spacing: 1px;">${c.code}</div>
+                <div class="admin-item-name" style="color: var(--accent-gold); letter-spacing: 1px;">${escapeHtml(c.code)}</div>
                 <div class="admin-item-sub" style="direction: rtl;">المكافأة: ${valText}</div>
                 ${usageDetails}
             </div>
             <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 8px;">
                 <span class="admin-status-badge ${statusClass}">${statusText}</span>
-                <button class="admin-action-btn danger" style="padding: 4px 8px; font-size: 0.75rem;" onclick="deletePromoCode('${c.code}')">حذف 🗑️</button>
+                <button class="admin-action-btn danger" style="padding: 4px 8px; font-size: 0.75rem;" onclick="deletePromoCode(decodeURIComponent('${encArg(c.code)}'))">حذف 🗑️</button>
             </div>
         </div>`;
     });
@@ -5127,11 +5210,11 @@ function renderUserRepliesList(type, ticketsList) {
     ticketsWithReplies.forEach(t => {
         html += `
         <div class="acad-glass-card" style="margin-bottom: 10px; padding: 14px; background: rgba(255, 255, 255, 0.95); border: 1.5px solid var(--accent-emerald); border-radius: 16px;">
-            <div style="font-size: 0.82rem; font-weight: 800; color: #0f172a; margin-bottom: 4px;">📌 عنوانك: ${t.title}</div>
-            <p style="font-size: 0.78rem; color: #475569; margin-bottom: 8px; font-weight: 600;">رسالتك: "${t.desc}"</p>
+            <div style="font-size: 0.82rem; font-weight: 800; color: #0f172a; margin-bottom: 4px;">📌 عنوانك: ${escapeHtml(t.title)}</div>
+            <p style="font-size: 0.78rem; color: #475569; margin-bottom: 8px; font-weight: 600;">رسالتك: "${escapeHtml(t.desc)}"</p>
             <div style="background: #e0f2fe; border: 1px solid #bae6fd; border-radius: 12px; padding: 10px 12px;">
                 <div style="font-size: 0.78rem; font-weight: 900; color: #0369a1; margin-bottom: 3px;">رد الإدارة والمطور 👨‍💻:</div>
-                <div style="font-size: 0.86rem; color: #0f172a; font-weight: 800; line-height: 1.5;">${t.reply}</div>
+                <div style="font-size: 0.86rem; color: #0f172a; font-weight: 800; line-height: 1.5;">${escapeHtml(t.reply)}</div>
             </div>
         </div>`;
     });
@@ -5162,7 +5245,7 @@ function markTicketRepliesAsSeen(type) {
     // الكاش للمؤقتات
     const localCD = localStorage.getItem('local_countdowns');
     if(localCD) { 
-        appCountdownsList = JSON.parse(localCD); 
+        appCountdownsList = safeParseJson(localCD, []); 
         renderHomeCountdowns(); 
         renderAdminCountdowns(); 
     }
@@ -5172,7 +5255,7 @@ function markTicketRepliesAsSeen(type) {
         if (snap.exists()) {
             snap.forEach(c => { appCountdownsList.push({ id: c.key, ...c.val() }); });
         }
-        localStorage.setItem('local_countdowns', JSON.stringify(appCountdownsList));
+        safeLocalSet('local_countdowns', JSON.stringify(appCountdownsList));
         renderHomeCountdowns();
         renderAdminCountdowns();
     });
@@ -5210,12 +5293,12 @@ function renderHomeCountdowns() {
         visibleCountdowns.forEach(cd => {
             const tag = (cd.linkedTaskId && cd.linkedTaskId !== 'none') ? '📝 تكليف' : '🎯 حدث عام';
             html += `
-            <div class="countdown-card" id="cd-card-${cd.id}">
+            <div class="countdown-card" id="cd-card-${escapeHtml(cd.id)}">
                 <div class="countdown-header">
-                    <span class="countdown-title">⏳ ${cd.title}</span>
+                    <span class="countdown-title">⏳ ${escapeHtml(cd.title)}</span>
                     <span class="countdown-tag">${tag}</span>
                 </div>
-                <div class="countdown-timer-grid" data-target="${cd.targetDate}">
+                <div class="countdown-timer-grid" data-target="${escapeHtml(cd.targetDate)}">
                     <div class="timer-unit-box"><div class="timer-unit-val cd-days">00</div><div class="timer-unit-label">يوم</div></div>
                     <div class="timer-unit-box"><div class="timer-unit-val cd-hours">00</div><div class="timer-unit-label">ساعة</div></div>
                     <div class="timer-unit-box"><div class="timer-unit-val cd-mins">00</div><div class="timer-unit-label">دقيقة</div></div>
@@ -5324,10 +5407,10 @@ function renderHomeCountdowns() {
             html += `
             <div class="admin-item-card" style="padding: 8px 12px;">
                 <div class="admin-item-info">
-                    <div class="admin-item-name" style="font-size: 0.88rem;">⏱️ ${cd.title}</div>
+                    <div class="admin-item-name" style="font-size: 0.88rem;">⏱️ ${escapeHtml(cd.title)}</div>
                     <div class="admin-item-sub" style="font-size: 0.72rem;">${new Date(cd.targetDate).toLocaleString('ar-EG')}</div>
                 </div>
-                <button class="admin-action-btn danger" style="padding: 4px 8px; font-size: 0.75rem;" onclick="adminDeleteCountdown('${cd.id}')">حذف 🗑️</button>
+                <button class="admin-action-btn danger" style="padding: 4px 8px; font-size: 0.75rem;" onclick="adminDeleteCountdown(decodeURIComponent('${encArg(cd.id)}'))">حذف 🗑️</button>
             </div>`;
         });
         list.innerHTML = html;
@@ -5772,7 +5855,7 @@ recordUserTransaction(isGoal ? `هدف ركلة جزاء باللاعب ${select
             if (imgEl) imgEl.src = 'https://img.icons8.com/fluency/96/goal.png';
             titleEl.innerText = 'GOOOAAAL! 🎯';
             titleEl.style.color = '#ffd700';
-            subEl.innerHTML = `سددها <b>${selectedPenaltyStriker.name}</b> صاروخ في المقص!<br>جاوبت ${penaltyCorrectAnswersCount} من 5 أسئلة صح وحققت الفوز! 🏆`;
+            subEl.innerHTML = `سددها <b>${escapeHtml(selectedPenaltyStriker.name)}</b> صاروخ في المقص!<br>جاوبت ${penaltyCorrectAnswersCount} من 5 أسئلة صح وحققت الفوز! 🏆`;
 rewardEl.innerHTML = `
     <div style="font-weight: 800; margin-bottom: 6px; color: var(--accent-gold);">🏆 المكافآت المستحقة:</div>
     <div style="display: flex; flex-direction: column; gap: 4px; font-weight: 700;">
@@ -5914,10 +5997,10 @@ function loadAdminAnalyticsAndLogs(forceRefresh = false) {
 
     function getTitleBadgeHtml(titleText, rarity = 'common') {
         if (!titleText || titleText === 'none') return '';
-        const r = rarity || 'common';
+        const r = ['common','rare','epic','legendary','mythic','champion'].includes(rarity) ? rarity : 'common';
         const rarityClass = `title-rarity-${r}`;
         const icon = (r === 'champion') ? '👑' : '🎖️';
-        return `<span class="title-badge ${rarityClass}">${icon} ${titleText}</span>`;
+        return `<span class="title-badge ${rarityClass}">${icon} ${escapeHtml(titleText)}</span>`;
     }
 
     function renderAchievementsTabUI() {
@@ -6002,7 +6085,7 @@ function loadAdminAnalyticsAndLogs(forceRefresh = false) {
                     ${isEquipped ? `
                         <span style="font-size: 0.75rem; color: var(--accent-emerald); font-weight: 800;">مُرتدى الآن ✅</span>
                     ` : `
-                        <button class="admin-action-btn" style="padding: 4px 12px; font-size: 0.75rem;" onclick="equipUserTitle('${t.title}', '${t.rarity}')">ارتداء 🎖️</button>
+                        <button class="admin-action-btn" style="padding: 4px 12px; font-size: 0.75rem;" onclick="equipUserTitle(decodeURIComponent('${encArg(t.title)}'), decodeURIComponent('${encArg(t.rarity)}'))">ارتداء 🎖️</button>
                     `}
                 </div>`;
             });
@@ -6026,7 +6109,7 @@ function loadAdminAnalyticsAndLogs(forceRefresh = false) {
             if (isClaimed) {
                 actionBtn = `<span class="card-badge" style="background: rgba(16, 185, 129, 0.2); color: var(--accent-emerald);">تم الاستلام ✔️</span>`;
             } else if (isCompleted) {
-                actionBtn = `<button class="btn-action-glow btn-check-task" style="padding: 6px 14px; font-size: 0.8rem;" onclick="claimAchievementReward('${achId}')">استلم اللقب والجوائز 🎁</button>`;
+                actionBtn = `<button class="btn-action-glow btn-check-task" style="padding: 6px 14px; font-size: 0.8rem;" onclick="claimAchievementReward(decodeURIComponent('${encArg(achId)}'))">استلم اللقب والجوائز 🎁</button>`;
             } else {
                 actionBtn = `<span style="font-size: 0.75rem; color: var(--text-sub); font-weight: 800;">${currentVal} / ${targetVal}</span>`;
             }
@@ -6160,11 +6243,11 @@ function loadAdminAnalyticsAndLogs(forceRefresh = false) {
             <div class="admin-item-card">
                 <div class="admin-item-info">
                     <div class="admin-item-name">${getTitleBadgeHtml(ach.title, ach.rarity)}</div>
-                    <div class="admin-item-sub">الشرط: ${ach.target} (${ach.metric}) | الجائزة: +${ach.xp} XP / +${ach.coins} 💸</div>
+                    <div class="admin-item-sub">الشرط: ${escapeHtml(ach.target)} (${escapeHtml(ach.metric)}) | الجائزة: +${escapeHtml(ach.xp)} XP / +${escapeHtml(ach.coins)} 💸</div>
                 </div>
                 <div style="display: flex; gap: 6px;">
-                    <button class="admin-action-btn" style="padding: 4px 8px; font-size: 0.75rem;" onclick="editAdminAchievement('${id}')">تعديل ✏️</button>
-                    <button class="admin-action-btn danger" style="padding: 4px 8px; font-size: 0.75rem;" onclick="adminDeleteAchievement('${id}')">حذف 🗑️</button>
+                    <button class="admin-action-btn" style="padding: 4px 8px; font-size: 0.75rem;" onclick="editAdminAchievement(decodeURIComponent('${encArg(id)}'))">تعديل ✏️</button>
+                    <button class="admin-action-btn danger" style="padding: 4px 8px; font-size: 0.75rem;" onclick="adminDeleteAchievement(decodeURIComponent('${encArg(id)}'))">حذف 🗑️</button>
                 </div>
             </div>`;
         });
@@ -6342,7 +6425,7 @@ function loadAdminAnalyticsAndLogs(forceRefresh = false) {
             ];
         }
 
-        let seenIds = JSON.parse(localStorage.getItem('user_seen_ehbed_' + currentUser.phone) || '[]');
+        let seenIds = safeParseJson(localStorage.getItem('user_seen_ehbed_' + currentUser.phone), []);
         let pool = allPool.filter(q => !seenIds.includes(q.id));
 
         if (pool.length < 5) {
@@ -6357,7 +6440,7 @@ function loadAdminAnalyticsAndLogs(forceRefresh = false) {
         selectedDeck.forEach(q => {
             if (!seenIds.includes(q.id)) seenIds.push(q.id);
         });
-        localStorage.setItem('user_seen_ehbed_' + currentUser.phone, JSON.stringify(seenIds));
+        safeLocalSet('user_seen_ehbed_' + currentUser.phone, JSON.stringify(seenIds));
 
         return selectedDeck;
     }
@@ -6581,7 +6664,7 @@ function enterEhbedArena() {
                 
                 <div style="display:flex; justify-content:space-between; align-items:center; background: rgba(255,255,255,0.05); padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.1); width: 100%;">
                     <div style="text-align: center; width: 45%;">
-                        <img src="${myAvatar || 'https://img.icons8.com/fluency/96/user-male.png'}" class="ehbed-avatar-small" style="width: 40px; height: 40px; border-color: ${myDiff <= oppDiff && myGuess !== -999 ? '#10b981' : '#ef4444'};">
+                        <img src="${escapeHtml(safeImageUrl(myAvatar))}" class="ehbed-avatar-small" style="width: 40px; height: 40px; border-color: ${myDiff <= oppDiff && myGuess !== -999 ? '#10b981' : '#ef4444'};">
                         <div style="font-size: 0.75rem; color: var(--text-sub); margin-top: 4px; font-weight: bold;">تخمينك</div>
                         <div style="font-size: 1.2rem; font-weight: 900; color: ${myGuess === -999 ? '#ef4444' : '#fff'};">${myGuess === -999 ? '⏳' : myGuess}</div>
                     </div>
@@ -6589,7 +6672,7 @@ function enterEhbedArena() {
                     <div style="width: 2px; height: 40px; background: rgba(255,255,255,0.1);"></div>
                     
                     <div style="text-align: center; width: 45%;">
-                        <img src="${oppAvatar || 'https://img.icons8.com/fluency/96/user-male.png'}" class="ehbed-avatar-small" style="width: 40px; height: 40px; border-color: ${oppDiff <= myDiff && oppGuess !== -999 ? '#10b981' : '#ef4444'};">
+                        <img src="${escapeHtml(safeImageUrl(oppAvatar))}" class="ehbed-avatar-small" style="width: 40px; height: 40px; border-color: ${oppDiff <= myDiff && oppGuess !== -999 ? '#10b981' : '#ef4444'};">
                         <div style="font-size: 0.75rem; color: var(--text-sub); margin-top: 4px; font-weight: bold;">المنافس</div>
                         <div style="font-size: 1.2rem; font-weight: 900; color: ${oppGuess === -999 ? '#ef4444' : '#fff'};">${oppGuess === -999 ? '⏳' : oppGuess}</div>
                     </div>
@@ -6829,9 +6912,9 @@ function enterEhbedArena() {
                 <div class="admin-item-card" style="flex-direction: column; align-items: flex-start; gap: 4px;">
                     <div style="display: flex; justify-content: space-between; width: 100%; align-items: center;">
                         <span style="color: #c084fc; font-weight: 900;">🔢 إجابة صحيحة: ${q.answer}</span>
-                        <button class="admin-action-btn danger" style="padding: 2px 8px; font-size: 0.7rem;" onclick="deleteEhbedQuestion('${id}')">حذف 🗑️</button>
+                        <button class="admin-action-btn danger" style="padding: 2px 8px; font-size: 0.7rem;" onclick="deleteEhbedQuestion(decodeURIComponent('${encArg(id)}'))">حذف 🗑️</button>
                     </div>
-                    <div style="font-size: 0.88rem; color: var(--text-main); font-weight: 700;">${q.q}</div>
+                    <div style="font-size: 0.88rem; color: var(--text-main); font-weight: 700;">${escapeHtml(q.q)}</div>
                 </div>`;
             });
             container.innerHTML = html;
@@ -7278,11 +7361,11 @@ function openEngModule(moduleId) {
                 const lessonKey = child.key;
                 const lesson = child.val();
                 listDiv.innerHTML += `
-                <div class="eng-path-card" onclick="openEngLessonCloud('${lessonKey}')">
+                <div class="eng-path-card" onclick="openEngLessonCloud(decodeURIComponent('${encArg(lessonKey)}'))">
                     <div class="eng-path-icon">${lesson.icon}</div>
                     <div class="eng-path-text">
-                        <h4>${lesson.title}</h4>
-                        <p>${lesson.desc}</p>
+                        <h4>${escapeHtml(lesson.title)}</h4>
+                        <p>${escapeHtml(lesson.desc)}</p>
                     </div>
                 </div>`;
             });
@@ -7360,9 +7443,9 @@ function filterEngDictionary() {
         if (item.term.toLowerCase().includes(query) || item.ar.includes(query)) {
             html += `
             <div class="eng-dict-item">
-                <div class="eng-dict-term">${item.term}</div>
-                <div class="eng-dict-ar">${item.ar}</div>
-                <div class="eng-dict-def">${item.def}</div>
+                <div class="eng-dict-term">${escapeHtml(item.term)}</div>
+                <div class="eng-dict-ar">${escapeHtml(item.ar)}</div>
+                <div class="eng-dict-def">${escapeHtml(item.def)}</div>
             </div>`;
         }
     });
@@ -7437,12 +7520,12 @@ function loadAdminAcademyLessons() {
             html += `
             <div class="admin-item-card">
                 <div class="admin-item-info">
-                    <div class="admin-item-name">${data.icon || '📘'} ${data.title || 'بدون عنوان'}</div>
-                    <div class="admin-item-sub">${data.desc || ''}</div>
+                    <div class="admin-item-name">${escapeHtml(data.icon || '📘')} ${escapeHtml(data.title || 'بدون عنوان')}</div>
+                    <div class="admin-item-sub">${escapeHtml(data.desc || '')}</div>
                 </div>
                 <div style="display: flex; gap: 6px; flex-direction: column;">
-                    <button class="admin-action-btn" style="padding: 4px 8px; font-size: 0.7rem;" onclick="editAdminAcademyLesson('${id}')">تعديل ✏️</button>
-                    <button class="admin-action-btn danger" style="padding: 4px 8px; font-size: 0.7rem;" onclick="deleteAdminAcademyLesson('${id}')">حذف 🗑️</button>
+                    <button class="admin-action-btn" style="padding: 4px 8px; font-size: 0.7rem;" onclick="editAdminAcademyLesson(decodeURIComponent('${encArg(id)}'))">تعديل ✏️</button>
+                    <button class="admin-action-btn danger" style="padding: 4px 8px; font-size: 0.7rem;" onclick="deleteAdminAcademyLesson(decodeURIComponent('${encArg(id)}'))">حذف 🗑️</button>
                 </div>
             </div>`;
         });
@@ -7559,7 +7642,7 @@ let globalBossConfig = { cooldownHours: 12, skipCost: 50 };
 const localLevelsCfg = localStorage.getItem('local_levels_config');
 if (localLevelsCfg) {
     try {
-        const parsed = JSON.parse(localLevelsCfg);
+        const parsed = safeParseJson(localLevelsCfg, {});
         if (parsed.levels) globalLevelsConfig = parsed.levels;
         if (parsed.boss) globalBossConfig = parsed.boss;
     } catch(e) {}
@@ -7569,7 +7652,7 @@ if (localLevelsCfg) {
 db.ref('levels_config').on('value', snap => {
     if (snap.exists()) {
         const data = snap.val();
-        localStorage.setItem('local_levels_config', JSON.stringify(data));
+        safeLocalSet('local_levels_config', JSON.stringify(data));
         if (data.levels) globalLevelsConfig = data.levels;
         if (data.boss) globalBossConfig = data.boss;
         // تحديث خريطة المستويات فوراً إذا كانت مفتوحة
@@ -7638,7 +7721,7 @@ function saveAdminSingleLevelConfig() {
     // تثبيت محلي فوري
     if (!globalLevelsConfig) globalLevelsConfig = {};
     globalLevelsConfig[lvl] = levelData;
-    localStorage.setItem('local_levels_config', JSON.stringify({ levels: globalLevelsConfig, boss: globalBossConfig }));
+    safeLocalSet('local_levels_config', JSON.stringify({ levels: globalLevelsConfig, boss: globalBossConfig }));
 
     // حفظ في Firebase Realtime Database
     db.ref(`levels_config/levels/${lvl}`).set(levelData).then(() => {
@@ -7787,7 +7870,7 @@ function renderLevelsGridUI() {
         }
         
         html += `
-        <div class="level-node ${stateClass}" onclick="startLevelNode(${i}, '${stateClass}')">
+        <div class="level-node ${stateClass}" onclick="startLevelNode(${i}, decodeURIComponent('${encArg(stateClass)}'))">
             <div class="level-number">${i}</div>
             <div class="level-lock-icon">${lvlData.cooldown && lvlData.cooldown > Date.now() ? '⏱️' : '🔒'}</div>
             <div class="level-stars" style="font-size: 0.95rem; font-weight: 900; color: var(--accent-gold); margin-top: 5px;">
@@ -7888,13 +7971,13 @@ function renderLevelQuestion() {
     const hasSkip = currentUser && (currentUser.skipCount || 0) > 0;
 
     const btn5050Html = has5050 ? 
-        `<button id="btn-lvl-5050" class="admin-action-btn" style="padding: 4px 7px; font-size: 0.72rem;" onclick="useLevelHint5050('${correctText}')">💡 50:50 (${currentUser.hintsCount})</button>` : '';
+        `<button id="btn-lvl-5050" class="admin-action-btn" style="padding: 4px 7px; font-size: 0.72rem;" onclick="useLevelHint5050(decodeURIComponent('${encArg(correctText)}'))">💡 50:50 (${currentUser.hintsCount})</button>` : '';
 
     const btnTimeHtml = hasTime ? 
         `<button id="btn-lvl-time" class="admin-action-btn" style="padding: 4px 7px; font-size: 0.72rem;" onclick="useLevelHintTime()">⏱️ +15ث (${currentUser.hintTimeCount})</button>` : '';
 
     const btnSkipHtml = hasSkip ? 
-        `<button id="btn-lvl-skip" class="admin-action-btn" style="padding: 4px 7px; font-size: 0.72rem; border-color: var(--accent-emerald); color: var(--accent-emerald);" onclick="useLevelSkipQuestion('${correctText}')">🚀 تخطي 3⭐ (${currentUser.skipCount})</button>` : '';
+        `<button id="btn-lvl-skip" class="admin-action-btn" style="padding: 4px 7px; font-size: 0.72rem; border-color: var(--accent-emerald); color: var(--accent-emerald);" onclick="useLevelSkipQuestion(decodeURIComponent('${encArg(correctText)}'))">🚀 تخطي 3⭐ (${currentUser.skipCount})</button>` : '';
 
     let html = `
         <div class="section-label" style="justify-content: space-between; align-items: center; gap: 4px; flex-wrap: wrap;">
@@ -7908,11 +7991,11 @@ function renderLevelQuestion() {
         </div>
         <div class="quiz-card">
             <div id="quiz-timer" class="quiz-timer-box">⏱️ 15</div>
-            <h3 style="font-size: 1.1rem; margin-bottom: 20px; line-height: 1.5; color: var(--text-main);">${qData.q}</h3>
+            <h3 style="font-size: 1.1rem; margin-bottom: 20px; line-height: 1.5; color: var(--text-main);">${escapeHtml(qData.q)}</h3>
             <div id="options-list" style="display: flex; flex-direction: column; gap: 8px;">`;
             
     options.forEach(opt => { 
-        html += `<button class="quiz-option-btn level-opt-btn" data-val="${opt}" onclick="handleLevelAnswer(this, '${opt}', '${correctText}')">${opt}</button>`; 
+        html += `<button class="quiz-option-btn level-opt-btn" data-val="${escapeHtml(opt)}" onclick="handleLevelAnswer(this, decodeURIComponent('${encArg(opt)}'), decodeURIComponent('${encArg(correctText)}'))">${escapeHtml(opt)}</button>`; 
     });
     
     html += `</div>
@@ -8307,7 +8390,7 @@ function showEnablePushBanner() {
     close.setAttribute('aria-label', 'إغلاق');
     close.style.cssText = 'background:transparent;color:#fff;border:0;font-size:18px;cursor:pointer;';
     close.onclick = () => {
-        localStorage.setItem('push_prompt_hide_until', String(Date.now() + 3 * 24 * 3600 * 1000));
+        safeLocalSet('push_prompt_hide_until', String(Date.now() + 3 * 24 * 3600 * 1000));
         bar.remove();
     };
 
@@ -8365,7 +8448,7 @@ function showEnablePushBanner() {
     close.setAttribute('aria-label', 'إغلاق');
     close.style.cssText = 'background:transparent;color:#fff;border:0;font-size:18px;cursor:pointer;';
     close.onclick = () => {
-        localStorage.setItem('push_prompt_hide_until', String(Date.now() + 3 * 24 * 3600 * 1000));
+        safeLocalSet('push_prompt_hide_until', String(Date.now() + 3 * 24 * 3600 * 1000));
         bar.remove();
     };
 
@@ -8463,7 +8546,7 @@ function hbMaybeShowOnce() {
             hbRender(grid, items);
             ov.style.display = 'block'; ov.scrollTop = 0;
             document.body.style.overflow = 'hidden';
-            try { localStorage.setItem('hb_seen_sig', sig); } catch (e) {}
+            try { safeLocalSet('hb_seen_sig', sig); } catch (e) {}
         }, 2000);
     }).catch(() => {});
 }
