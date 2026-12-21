@@ -1223,21 +1223,22 @@ function openChallengesHub() {
             if (bottomNav && currentUser) bottomNav.style.display = 'flex';
         }
 
-        // تنقّل فوري بلا تأخير مصطنع: إخفاء الظاهر فقط وإظهار الهدف في نفس الإطار
-        document.querySelectorAll('.view-section').forEach(sec => { if (sec.id !== viewId) sec.style.display = 'none'; });
-        const nextSection = document.getElementById(viewId);
-        if (nextSection) {
-            nextSection.style.display = 'block';
-            window.scrollTo(0, 0);
-            requestAnimationFrame(() => {
-                nextSection.classList.add('active');
-                // رسم الشاشات الثقيلة عند فتحها فقط (لا مع كل تحديث بيانات)
-                try {
-                    if (viewId === 'view-stats' && typeof updateStatsUI === 'function') updateStatsUI();
-                    if (viewId === 'view-profile' && typeof currentUser !== 'undefined' && currentUser && typeof updateProfileUI === 'function') updateProfileUI();
-                } catch (e) {}
-            });
-        }
+        setTimeout(() => {
+            document.querySelectorAll('.view-section').forEach(sec => sec.style.display = 'none');
+            const nextSection = document.getElementById(viewId);
+            if (nextSection) {
+                nextSection.style.display = 'block';
+                window.scrollTo(0, 0);
+                setTimeout(() => {
+                    nextSection.classList.add('active');
+                    // رسم الشاشات الثقيلة عند فتحها فقط (لا مع كل تحديث بيانات)
+                    try {
+                        if (viewId === 'view-stats' && typeof updateStatsUI === 'function') updateStatsUI();
+                        if (viewId === 'view-profile' && typeof currentUser !== 'undefined' && currentUser && typeof updateProfileUI === 'function') updateProfileUI();
+                    } catch (e) {}
+                }, 20);
+            }
+        }, 100);
     }
 
     function updateHeader() {
