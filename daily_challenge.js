@@ -1263,7 +1263,7 @@ function adminArchiveDC(id) {
 // في النسخة، وكان سبب لوب 30 نوفمبر. هنا بنستبدله بنسخة آمنة، والقديم بيتعطل تحت.
 // مهم للصيانة: رقم نسخة الكود بقى APP_VERSION_CODE هنا. لو رفعت نسخة جديدة:
 // غيّره هنا الأول، انشر، اتأكد إن الموقع بياخد الرقم الجديد، وبعدها غيّر app_version في الداتابيز.
-const APP_VERSION_CODE = "3.0.1";
+const APP_VERSION_CODE = "3.0.2";
 let appVersionPendingReload = null;
 let appVersionReloadBound = false;
 
@@ -1305,8 +1305,8 @@ function appVersionIsBusy() {
 // يظهر فقط عندما تكون الصفحة في المقدمة والمستخدم ليس في منتصف لعب/امتحان.
 function appVersionScheduleReload(cloudVersion) {
     try {
-        if (sessionStorage.getItem('app_reload_done_for') === cloudVersion) return;
-        if (sessionStorage.getItem('app_update_dismissed_for') === cloudVersion) return;
+        if (localStorage.getItem('app_reload_done_for') === cloudVersion) return;
+        if (localStorage.getItem('app_update_dismissed_for') === cloudVersion) return;
     } catch (e) { return; }
     appVersionPendingReload = cloudVersion;
     if (!appVersionReloadBound) {
@@ -1339,7 +1339,7 @@ function appVersionTryReload() {
     laterBtn.textContent = 'لاحقًا';
     laterBtn.style.cssText = 'background:transparent;color:#cbd5e1;border:1px solid rgba(255,255,255,0.35);border-radius:10px;padding:9px 12px;font-weight:800;cursor:pointer;white-space:nowrap;';
     laterBtn.onclick = function () {
-        try { sessionStorage.setItem('app_update_dismissed_for', v); } catch (e) {}
+        try { localStorage.setItem('app_update_dismissed_for', v); } catch (e) {}
         appVersionPendingReload = null;
         banner.remove();
     };
@@ -1351,7 +1351,7 @@ function appVersionTryReload() {
 
 async function appVersionApplyUpdate(v) {
     appVersionPendingReload = null;
-    try { sessionStorage.setItem('app_reload_done_for', v); } catch (e) {}
+    try { localStorage.setItem('app_reload_done_for', v); } catch (e) {}
     try {
         if ('caches' in window) {
             const names = await caches.keys();

@@ -2,7 +2,7 @@
 // HTML: network-first (تحديثات فورية + نسخة احتياطية أوفلاين)
 // الأصول الثابتة: stale-while-revalidate (فتح سريع + تحديث في الخلفية)
 // عند تغيير الكود ارفع رقم CACHE_VERSION حتى يُنظَّف الكاش القديم عند التفعيل.
-const CACHE_VERSION = 'fs28-cache-v2';
+const CACHE_VERSION = 'fs28-cache-v3';
 const CORE_ASSETS = [
   './',
   './index.html',
