@@ -508,7 +508,7 @@ async function confirmStartLevel() {
     const cachedData = localStorage.getItem(cacheKey);
 
     if (cachedData) {
-        startClassicQuizWithQuestions(JSON.parse(cachedData));
+        startClassicQuizWithQuestions(safeParseJson(cachedData, []));
     } else {
         showTopToast('جاري تحميل أسئلة المستوى... ⏳', 'info');
         db.ref(`levels_data/level_${currentLevelPlaying}/classic`).once('value').then(snap => {
@@ -527,7 +527,7 @@ async function confirmStartLevel() {
                 showTopToast(`عذراً، الأسئلة المرفوعة ${questions.length} فقط (مطلوب 10)!`, 'error');
                 return;
             }
-            localStorage.setItem(cacheKey, JSON.stringify(questions));
+            safeLocalSet(cacheKey, JSON.stringify(questions));
             startClassicQuizWithQuestions(questions);
         }).catch(e => {
             showTopToast('حدث خطأ بالشبكة أثناء جلب الأسئلة.', 'error');
@@ -577,7 +577,7 @@ function startDynamicBoss() {
     const cachedData = localStorage.getItem(cacheKey);
 
     if (cachedData) {
-        launchBossWithQuestions(JSON.parse(cachedData));
+        launchBossWithQuestions(safeParseJson(cachedData, []));
     } else {
         db.ref(`levels_data/level_${currentLevelPlaying}/boss`).once('value').then(snap => {
             let questions = [];
@@ -601,7 +601,7 @@ function startDynamicBoss() {
                 let i = 0;
                 while (questions.length < 5) { questions.push(fallbacks[i % fallbacks.length]); i++; }
             }
-            localStorage.setItem(cacheKey, JSON.stringify(questions)); // الحفظ في الكاش
+            safeLocalSet(cacheKey, JSON.stringify(questions)); // الحفظ في الكاش
             launchBossWithQuestions(questions);
         }).catch(e => {
             showTopToast('خطأ في جلب أسئلة الزعيم!', 'error');
@@ -667,14 +667,14 @@ function saveActiveQuizSession() {
         starsEarned: currentLevelStarsEarned,
         timestamp: Date.now()
     };
-    localStorage.setItem('active_level_quiz_session', JSON.stringify(sessionData));
+    safeLocalSet('active_level_quiz_session', JSON.stringify(sessionData));
 }
 
 function getActiveQuizSession() {
     try {
         const raw = localStorage.getItem('active_level_quiz_session');
         if (!raw) return null;
-        return JSON.parse(raw);
+        return safeParseJson(raw, null);
     } catch(e) {
         return null;
     }
@@ -711,7 +711,7 @@ function openDynamicContentList(category) {
         currentActiveCategory = category;
 
         const safeKey = getSafeSubjectKey(currentActiveSubject);
-        localStorage.setItem(`seen_marker_${safeKey}_${currentActiveType}_${category}`, Date.now().toString());
+        safeLocalSet(`seen_marker_${safeKey}_${currentActiveType}_${category}`, Date.now().toString());
         setTimeout(updateAllRedDots, 50);
         
         let catName = '';
@@ -730,7 +730,7 @@ function openDynamicContentList(category) {
 
         // 1. عرض البيانات من ذاكرة الهاتف فوراً
         if (cachedData) {
-            renderDynamicContentDOM(JSON.parse(cachedData), container);
+            renderDynamicContentDOM(safeParseJson(cachedData, []), container);
         } else {
             container.innerHTML = '<p style="text-align:center; color: var(--text-sub);">جاري التحميل... ⏳</p>';
         }
@@ -746,7 +746,7 @@ function openDynamicContentList(category) {
             
             // 3. لو الداتا اللي على السيرفر مختلفة، حدث الموبايل واعرض الجديد
             if (newDataString !== cachedData) {
-                localStorage.setItem(cacheKey, newDataString);
+                safeLocalSet(cacheKey, newDataString);
                 renderDynamicContentDOM(items, container);
             }
         });
@@ -801,8 +801,8 @@ function getShareMenuHtml(itemId) {
     <div class="card-menu-wrapper" onclick="event.stopPropagation();">
         <button type="button" class="card-dots-btn" onclick="toggleCardShareMenu(this)">⋮</button>
         <div class="card-share-dropdown">
-            <button type="button" class="card-share-option" onclick="handleCardShareAction('${itemId}', 'share', this)">📤 مشاركة الرابط</button>
-            <button type="button" class="card-share-option" onclick="handleCardShareAction('${itemId}', 'copy', this)">📋 نسخ الرابط</button>
+            <button type="button" class="card-share-option" onclick="handleCardShareAction(decodeURIComponent('${encArg(itemId)}'), 'share', this)">📤 مشاركة الرابط</button>
+            <button type="button" class="card-share-option" onclick="handleCardShareAction(decodeURIComponent('${encArg(itemId)}'), 'copy', this)">📋 نسخ الرابط</button>
         </div>
     </div>`;
 }
@@ -904,7 +904,7 @@ function switchUnifiedSection(idx, silent) {
     const item = window.unifiedSectionItems[idx];
     if (!item) return;
     if (!silent && typeof playClickSound === 'function') playClickSound();
-    localStorage.setItem('unified_sections_last', item.id);
+    safeLocalSet('unified_sections_last', item.id);
 
     document.querySelectorAll('#unified-tabs .unified-tab-btn').forEach(b => {
         const on = parseInt(b.getAttribute('data-idx')) === idx;
@@ -954,10 +954,10 @@ function renderDynamicContentDOM(items, container) {
 
             if (item.formatType === 'qbank') {
                 banksHTML += `
-                <div class="eng-bento-card" style="--theme-color: var(--accent-gold); padding: 24px 10px 16px; text-align: center; align-items: center; justify-content: center; overflow: visible;" onclick="openQBankMode('${item.id}')">
+                <div class="eng-bento-card" style="--theme-color: var(--accent-gold); padding: 24px 10px 16px; text-align: center; align-items: center; justify-content: center; overflow: visible;" onclick="openQBankMode(decodeURIComponent('${encArg(item.id)}'))">
                     ${menuHtml}
-                    <div class="dynamic-emoji-box" style="width: 45px; height: 45px; font-size: 1.6rem; margin: 0 auto 10px;">${customEmoji}</div>
-                    <h4 style="font-size: 0.9rem; margin-bottom: 4px; color: var(--text-main);">${item.title}</h4>
+                    <div class="dynamic-emoji-box" style="width: 45px; height: 45px; font-size: 1.6rem; margin: 0 auto 10px;">${escapeHtml(customEmoji)}</div>
+                    <h4 style="font-size: 0.9rem; margin-bottom: 4px; color: var(--text-main);">${escapeHtml(item.title)}</h4>
                     <div style="font-size:0.7rem; color:var(--text-sub);">تدريب مفتوح</div>
                 </div>`;
             } else if (item.formatType === 'exam') {
@@ -967,18 +967,18 @@ function renderDynamicContentDOM(items, container) {
                     : `<div style="font-size:0.75rem; color:#ef4444; font-weight:800;">${item.examTime} دقيقة | +${item.examXP} XP</div>`;
 
                 examsHTML += `
-                <div class="eng-bento-card" style="--theme-color: ${isCompleted ? 'var(--accent-emerald)' : '#ef4444'}; padding: 24px 10px 16px; text-align: center; align-items: center; justify-content: center; overflow: visible; border-color: ${isCompleted ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)'};" onclick="showExamRulesConfirmation('${item.id}')">
+                <div class="eng-bento-card" style="--theme-color: ${isCompleted ? 'var(--accent-emerald)' : '#ef4444'}; padding: 24px 10px 16px; text-align: center; align-items: center; justify-content: center; overflow: visible; border-color: ${isCompleted ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)'};" onclick="showExamRulesConfirmation(decodeURIComponent('${encArg(item.id)}'))">
                     ${menuHtml}
-                    <div class="dynamic-emoji-box" style="width: 45px; height: 45px; font-size: 1.6rem; margin: 0 auto 10px;">${customEmoji}</div>
-                    <h4 style="font-size: 0.9rem; margin-bottom: 4px; color: var(--text-main);">${item.title}</h4>${examRewardUI}
+                    <div class="dynamic-emoji-box" style="width: 45px; height: 45px; font-size: 1.6rem; margin: 0 auto 10px;">${escapeHtml(customEmoji)}</div>
+                    <h4 style="font-size: 0.9rem; margin-bottom: 4px; color: var(--text-main);">${escapeHtml(item.title)}</h4>${examRewardUI}
                 </div>`;
             } else {
-                let clickAction = item.formatType === 'content' ? `onclick="openLessonReader('${item.title}', '${item.id}')"` : (item.url ? `onclick="window.open('${item.url}', '_blank');"` : ``);
+                let clickAction = item.formatType === 'content' ? `onclick="openLessonReader(decodeURIComponent('${encArg(item.title || '')}'), decodeURIComponent('${encArg(item.id)}'))"` : (safeHttpUrl(item.url) ? `onclick="window.open(decodeURIComponent('${encArg(safeHttpUrl(item.url))}'), '_blank', 'noopener');"` : ``);
                 banksHTML += `
                 <div class="eng-bento-card" style="--theme-color: #3b82f6; padding: 24px 10px 16px; text-align: center; align-items: center; justify-content: center; overflow: visible;" ${clickAction}>
                     ${menuHtml}
-                    <div class="dynamic-emoji-box" style="width: 45px; height: 45px; font-size: 1.6rem; margin: 0 auto 10px;">${customEmoji}</div>
-                    <h4 style="font-size: 0.9rem; margin-bottom: 4px; color: var(--text-main);">${item.title}</h4>
+                    <div class="dynamic-emoji-box" style="width: 45px; height: 45px; font-size: 1.6rem; margin: 0 auto 10px;">${escapeHtml(customEmoji)}</div>
+                    <h4 style="font-size: 0.9rem; margin-bottom: 4px; color: var(--text-main);">${escapeHtml(item.title)}</h4>
                     <div style="font-size:0.7rem; color:var(--text-sub);">محتوى إضافي</div>
                 </div>`;
             }
@@ -1014,28 +1014,28 @@ function renderDynamicContentDOM(items, container) {
 
             if (item.formatType === 'qbank') {
                 actionBtnUI = `<div class="dynamic-content-download" style="color:var(--accent-gold);">📚 اضغط لفتح بنك الأسئلة</div>`;
-                clickAction = `onclick="openQBankMode('${item.id}')"`;
+                clickAction = `onclick="openQBankMode(decodeURIComponent('${encArg(item.id)}'))"`;
             } else if (item.formatType === 'exam') {
                 actionBtnUI = `<div class="dynamic-content-download" style="color:#ef4444;">⏱️ اختبار: ${item.examTime} دقيقة</div>`;
-                clickAction = `onclick="showExamRulesConfirmation('${item.id}')"`;
+                clickAction = `onclick="showExamRulesConfirmation(decodeURIComponent('${encArg(item.id)}'))"`;
             } else if (item.formatType === 'content') {
                 actionBtnUI = `<div class="dynamic-content-download" style="color:var(--accent-gold);">📖 اضغط لفتح الشرح التفاعلي</div>`;
-                clickAction = `onclick="openLessonReader('${item.title}', '${item.id}')"`;
+                clickAction = `onclick="openLessonReader(decodeURIComponent('${encArg(item.title || '')}'), decodeURIComponent('${encArg(item.id)}'))"`;
                 
-                if (item.url) {
-                    extraDownloadBtn = `<button onclick="event.stopPropagation(); window.open('${item.url}', '_blank'); if(typeof playSuccessSound==='function')playSuccessSound();" style="position: absolute; left: 42px; top: 50%; transform: translateY(-50%); background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #fff; border: none; border-radius: 10px; padding: 7px 10px; font-size: 0.72rem; font-weight: 800; cursor: pointer; z-index: 10;">تحميل الملف</button>`;
+                if (safeHttpUrl(item.url)) {
+                    extraDownloadBtn = `<button onclick="event.stopPropagation(); window.open(decodeURIComponent('${encArg(safeHttpUrl(item.url))}'), '_blank', 'noopener'); if(typeof playSuccessSound==='function')playSuccessSound();" style="position: absolute; left: 42px; top: 50%; transform: translateY(-50%); background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #fff; border: none; border-radius: 10px; padding: 7px 10px; font-size: 0.72rem; font-weight: 800; cursor: pointer; z-index: 10;">تحميل الملف</button>`;
                 }
             } else {
-                actionBtnUI = item.url ? `<div class="dynamic-content-download">⬇️ اضغط لتحميل الملف</div>` : `<div class="dynamic-content-download" style="color:var(--text-sub);">قيد التجهيز ⏳</div>`;
-                clickAction = item.url ? `onclick="window.open('${item.url}', '_blank'); if(typeof playSuccessSound==='function')playSuccessSound();"` : `onclick="showTopToast('المحتوى قيد التجهيز', 'info')"`;
+                actionBtnUI = safeHttpUrl(item.url) ? `<div class="dynamic-content-download">⬇️ اضغط لتحميل الملف</div>` : `<div class="dynamic-content-download" style="color:var(--text-sub);">قيد التجهيز ⏳</div>`;
+                clickAction = safeHttpUrl(item.url) ? `onclick="window.open(decodeURIComponent('${encArg(safeHttpUrl(item.url))}'), '_blank', 'noopener'); if(typeof playSuccessSound==='function')playSuccessSound();"` : `onclick="showTopToast('المحتوى قيد التجهيز', 'info')"`;
             }
             
             html += `<div class="dynamic-content-card" style="overflow: visible; padding-left: 38px;" ${clickAction}>
                         ${menuHtml}
                         ${extraDownloadBtn}
-                        <div class="dynamic-emoji-box">${customEmoji}</div>
+                        <div class="dynamic-emoji-box">${escapeHtml(customEmoji)}</div>
                         <div class="dynamic-content-info" style="${item.formatType === 'content' && item.url ? 'padding-left: 85px;' : ''}">
-                            <h4>${item.title}</h4>
+                            <h4>${escapeHtml(item.title)}</h4>
                             ${actionBtnUI}
                         </div>
                     </div>`;
@@ -1171,11 +1171,11 @@ function toggleQBankAllAnswers() {
                             ? 'background: #10b981; border-color: #059669; color: #fff; opacity: 1; font-weight: 800;' 
                             : 'opacity: 0.45;';
                         const text = isCorrect ? '✅ ' + opt : opt;
-                        return `<button class="quiz-option-btn" style="text-align: right; pointer-events: none; ${style}">${text}</button>`;
+                        return `<button class="quiz-option-btn" style="text-align: right; pointer-events: none; ${style}">${escapeHtml(text)}</button>`;
                     }
 
                     // وضع التدريب العادي (سؤال تفاعلي)
-                    return `<button class="quiz-option-btn" style="text-align: right;" data-correct="${isCorrect}" onclick="checkQBankAns(this)">${opt}</button>`;
+                    return `<button class="quiz-option-btn" style="text-align: right;" data-correct="${isCorrect ? 'true' : 'false'}" onclick="checkQBankAns(this)">${escapeHtml(opt)}</button>`;
                 }).join('');
                 
                 interactiveArea = `<div style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px;">${optsHtml}</div>`;
@@ -1345,7 +1345,7 @@ function toggleQBankAllAnswers() {
             
             qData.shuffledOpts.forEach(opt => {
                 const isSelected = examUserAnswers[examCurrentIdx] === opt;
-                optsContainer.innerHTML += `<button class="exam-option-radio ${isSelected ? 'selected' : ''}" onclick="saveExamAnswer('${opt}')">${opt}</button>`;
+                optsContainer.innerHTML += `<button class="exam-option-radio ${isSelected ? 'selected' : ''}" onclick="saveExamAnswer(decodeURIComponent('${encArg(opt)}'))">${escapeHtml(opt)}</button>`;
             });
         }
 
@@ -1555,15 +1555,15 @@ xpReward = calculateXpWithBooster(xpReward);
                 html += `
                 <div class="admin-item-card">
                     <div class="admin-item-info">
-                        <div class="admin-item-name">${data.emoji || '📄'} ${data.title}</div>
+                        <div class="admin-item-name">${escapeHtml(data.emoji || '📄')} ${escapeHtml(data.title)}</div>
                         <div class="admin-item-sub" style="direction: rtl; text-align: right; font-size: 0.75rem; color: var(--accent-gold); font-weight: 800; margin-top: 4px;">
                             ${typeBadge}
                         </div>
                     </div>
                     <div style="display: flex; gap: 6px; flex-direction: column; flex-shrink: 0;">
                         <!-- الزرار الآن أصبح نظيف تماماً ومستحيل يعطل -->
-                        <button class="admin-action-btn" style="padding: 4px 8px; font-size: 0.7rem;" onclick="editAdminScienceContent('${id}')">تعديل ✏️</button>
-                        <button class="admin-action-btn danger" style="padding: 4px 8px; font-size: 0.7rem;" onclick="deleteAdminScienceContent('${id}')">حذف 🗑️</button>
+                        <button class="admin-action-btn" style="padding: 4px 8px; font-size: 0.7rem;" onclick="editAdminScienceContent(decodeURIComponent('${encArg(id)}'))">تعديل ✏️</button>
+                        <button class="admin-action-btn danger" style="padding: 4px 8px; font-size: 0.7rem;" onclick="deleteAdminScienceContent(decodeURIComponent('${encArg(id)}'))">حذف 🗑️</button>
                     </div>
                 </div>`;
             });
@@ -1734,7 +1734,7 @@ function checkInAppAns(btn, isCorrect) {
 
 // دالة حفظ الإحصائيات في هاتف الطالب فقط (صفر استهلاك انترنت)
 function saveLocalQuizHistory(quizTitle, correct, total, type) {
-    let history = JSON.parse(localStorage.getItem('my_detailed_stats') || '[]');
+    let history = safeParseJson(localStorage.getItem('my_detailed_stats'), []);
     
     // إضافة الكويز الجديد في بداية القائمة
     history.unshift({
@@ -1748,7 +1748,7 @@ function saveLocalQuizHistory(quizTitle, correct, total, type) {
     // الاحتفاظ بآخر 15 اختبار فقط لتوفير مساحة الهاتف
     if (history.length > 15) history.pop();
     
-    localStorage.setItem('my_detailed_stats', JSON.stringify(history));
+    safeLocalSet('my_detailed_stats', JSON.stringify(history));
 }
 
 // ================= نظام التثبيت المخصص (PWA) للأندرويد =================
@@ -1833,7 +1833,7 @@ async function startRiskMatchAction() {
     }
 
     // 4. نظام منع التكرار الصارم
-    let seenCats = JSON.parse(localStorage.getItem('risk_seen_cats') || '[]');
+    let seenCats = safeParseJson(localStorage.getItem('risk_seen_cats'), []);
     let unseenPool = validCats.filter(c => !seenCats.includes(c.category));
 
     let selectedCats = [];
@@ -1860,7 +1860,7 @@ async function startRiskMatchAction() {
     selectedCats.forEach(c => {
         if (!seenCats.includes(c.category)) seenCats.push(c.category);
     });
-    localStorage.setItem('risk_seen_cats', JSON.stringify(seenCats));
+    safeLocalSet('risk_seen_cats', JSON.stringify(seenCats));
 
     // 5. بناء اللوحة وبدء الماتش
     riskMatchData.board = buildRiskColumns(selectedCats);
@@ -1928,10 +1928,10 @@ function rerollRiskCategory(colIndex) {
     riskMatchData.rerollsUsed++;
 
     // تسجيل التصنيف البديل الجديد في الـ seen_cats حتى لا يظهر مجدداً
-    let seenCats = JSON.parse(localStorage.getItem('risk_seen_cats') || '[]');
+    let seenCats = safeParseJson(localStorage.getItem('risk_seen_cats'), []);
     if (!seenCats.includes(newCatItem.category)) {
         seenCats.push(newCatItem.category);
-        localStorage.setItem('risk_seen_cats', JSON.stringify(seenCats));
+        safeLocalSet('risk_seen_cats', JSON.stringify(seenCats));
     }
 
     let hasDouble = false;
@@ -2229,7 +2229,7 @@ async function openGuessGame() {
 
         // 2. إذا كان الإصدار متطابقاً والبيانات موجودة، لا تسحب شيئاً من فايربيز (0 بايت)
         if (cachedData && localVersion === serverVersion) {
-            allGuessData = JSON.parse(cachedData);
+            allGuessData = safeParseJson(cachedData, {});
             renderGuessCats();
             return;
         }
@@ -2237,8 +2237,8 @@ async function openGuessGame() {
         // 3. إذا كان هناك تحديث أو أول فتح، نسحب البيانات لمرة واحدة ونخزنها
         const snapshot = await firebase.database().ref('guess_game').once('value');
         allGuessData = snapshot.val() || {};
-        localStorage.setItem(CACHE_KEY, JSON.stringify(allGuessData));
-        localStorage.setItem(VERSION_KEY, serverVersion.toString());
+        safeLocalSet(CACHE_KEY, JSON.stringify(allGuessData));
+        safeLocalSet(VERSION_KEY, serverVersion.toString());
         renderGuessCats();
 
     } catch (err) {
@@ -2246,7 +2246,7 @@ async function openGuessGame() {
         // في حال عدم وجود اتصال، نفتح من الكاش القديم إن وجد
         const fallback = localStorage.getItem(CACHE_KEY);
         if (fallback) {
-            allGuessData = JSON.parse(fallback);
+            allGuessData = safeParseJson(fallback, {});
             renderGuessCats();
         } else {
             alert("فشل التحميل، يرجى التأكد من اتصال الإنترنت");
@@ -2465,8 +2465,8 @@ function loadAdminCategoryItems() {
             if (item.name !== "عنصر ترحيبي") {
                 list.innerHTML += `
                     <div style="display: flex; justify-content: space-between; background: var(--bg-primary); padding: 10px; border-radius: 8px; border: 1px solid var(--border-card);">
-                        <span>${item.name} ${item.imgUrl ? '🖼️' : ''}</span>
-                        <button onclick="deleteGuessItem('${cat}', '${key}')" style="background: rgba(239, 68, 68, 0.15); color: #ef4444; border: none; padding: 5px 10px; border-radius: 6px;">حذف</button>
+                        <span>${escapeHtml(item.name)} ${item.imgUrl ? '🖼️' : ''}</span>
+                        <button onclick="deleteGuessItem(decodeURIComponent('${encArg(cat)}'), decodeURIComponent('${encArg(key)}'))" style="background: rgba(239, 68, 68, 0.15); color: #ef4444; border: none; padding: 5px 10px; border-radius: 6px;">حذف</button>
                     </div>`;
             }
         });
@@ -2986,7 +2986,7 @@ function listenToAppNotifications() {
 
         // لو رقم الإصدار متطابق والداتا متخزنة محلياً، لا يسحب من السيرفر نهائياً
         if (localData && String(localVersion) === String(serverVersion)) {
-            cachedNotificationsList = JSON.parse(localData);
+            cachedNotificationsList = safeParseJson(localData, []);
             updateNotificationsBadgeUI();
             return;
         }
@@ -3002,8 +3002,8 @@ function listenToAppNotifications() {
             }
             list.reverse(); // من الأحدث للأقدم
             cachedNotificationsList = list;
-            localStorage.setItem('local_notifications_data', JSON.stringify(list));
-            localStorage.setItem('local_notif_version', serverVersion);
+            safeLocalSet('local_notifications_data', JSON.stringify(list));
+            safeLocalSet('local_notif_version', serverVersion);
             updateNotificationsBadgeUI();
         } catch (e) {
             console.error("Error loading notifications:", e);
@@ -3016,7 +3016,7 @@ function updateNotificationsBadgeUI() {
     const badge = document.getElementById('notif-unread-badge');
     if (!badge) return;
 
-    const seenIds = JSON.parse(localStorage.getItem('seen_notif_ids') || '[]');
+    const seenIds = safeParseJson(localStorage.getItem('seen_notif_ids'), []);
     // استخراج الإشعارات غير المقروءة
     const unreadList = cachedNotificationsList.filter(n => !seenIds.includes(n.id));
     const unreadCount = unreadList.length;
@@ -3037,7 +3037,7 @@ function openNotificationsCenter() {
 
     // حفظ جميع المعرفات الحالية كمقروءة فوراً في جهاز الطالب
     const allIds = cachedNotificationsList.map(n => n.id);
-    localStorage.setItem('seen_notif_ids', JSON.stringify(allIds));
+    safeLocalSet('seen_notif_ids', JSON.stringify(allIds));
     
     // إخفاء العداد فوراً
     const badge = document.getElementById('notif-unread-badge');
@@ -3067,12 +3067,12 @@ function renderNotificationsListDOM() {
         html += `
         <div class="acad-glass-card" style="margin-bottom: 0; padding: 14px; text-align: right;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                <span style="color: var(--accent-gold); font-size: 0.95rem; font-weight: 900;">🔔 ${n.title}</span>
+                <span style="color: var(--accent-gold); font-size: 0.95rem; font-weight: 900;">🔔 ${escapeHtml(n.title)}</span>
                 <span style="font-size: 0.72rem; color: var(--text-sub); font-weight: 700;">${dateStr}</span>
             </div>
-            <p style="font-size: 0.85rem; color: var(--text-main); line-height: 1.6; margin: 0 0 8px 0; font-weight: 600;">${n.body}</p>
-            ${n.url ? `
-                <button class="btn-action-glow btn-download-file" style="padding: 5px 12px; font-size: 0.75rem;" onclick="window.open('${n.url}', '_blank')">
+            <p style="font-size: 0.85rem; color: var(--text-main); line-height: 1.6; margin: 0 0 8px 0; font-weight: 600;">${escapeHtml(n.body)}</p>
+            ${safeHttpUrl(n.url) ? `
+                <button class="btn-action-glow btn-download-file" style="padding: 5px 12px; font-size: 0.75rem;" onclick="window.open(decodeURIComponent('${encArg(safeHttpUrl(n.url))}'), '_blank', 'noopener')">
                     فتح الرابط المرفق 🔗
                 </button>
             ` : ''}
@@ -3109,22 +3109,22 @@ function loadAdminNotificationsHistory() {
                 month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
             }) : 'حديث';
 
-            const safeTitle = (n.title || '').replace(/'/g, "\\'");
-            const safeBody = (n.body || '').replace(/'/g, "\\'").replace(/\n/g, ' ');
-            const safeUrl = (n.url || '').replace(/'/g, "\\'");
+            const safeTitle = encArg(n.title || '');
+            const safeBody = encArg(n.body || '');
+            const safeUrl = encArg(n.url || '');
 
             html += `
             <div class="admin-item-card" style="flex-direction: column; align-items: flex-start; gap: 8px;">
                 <div style="display: flex; justify-content: space-between; width: 100%; align-items: center;">
-                    <span style="color: var(--accent-gold); font-weight: 900; font-size: 0.95rem;">🔔 ${n.title}</span>
+                    <span style="color: var(--accent-gold); font-weight: 900; font-size: 0.95rem;">🔔 ${escapeHtml(n.title)}</span>
                     <span style="font-size: 0.72rem; color: var(--text-sub);">${dateStr}</span>
                 </div>
-                <p style="font-size: 0.85rem; color: var(--text-main); margin: 0; line-height: 1.5;">${n.body}</p>
-                ${n.url ? `<a href="${n.url}" target="_blank" style="font-size: 0.75rem; color: var(--accent-emerald); text-decoration: underline;">🔗 رابط المرفق</a>` : ''}
+                <p style="font-size: 0.85rem; color: var(--text-main); margin: 0; line-height: 1.5;">${escapeHtml(n.body)}</p>
+                ${safeHttpUrl(n.url) ? `<a href="${escapeHtml(safeHttpUrl(n.url))}" target="_blank" rel="noopener noreferrer" style="font-size: 0.75rem; color: var(--accent-emerald); text-decoration: underline;">🔗 رابط المرفق</a>` : ''}
                 
                 <div style="display: flex; gap: 8px; width: 100%; justify-content: flex-end; border-top: 1px dashed var(--border-card); padding-top: 8px; margin-top: 4px;">
-                    <button class="admin-action-btn" style="padding: 4px 12px; font-size: 0.75rem;" onclick="editAdminNotification('${n.id}', '${safeTitle}', '${safeBody}', '${safeUrl}')">تعديل ✏️</button>
-                    <button class="admin-action-btn danger" style="padding: 4px 12px; font-size: 0.75rem;" onclick="deleteAdminNotification('${n.id}')">حذف 🗑️</button>
+                    <button class="admin-action-btn" style="padding: 4px 12px; font-size: 0.75rem;" onclick="editAdminNotification(decodeURIComponent('${encArg(n.id)}'), decodeURIComponent('${safeTitle}'), decodeURIComponent('${safeBody}'), decodeURIComponent('${safeUrl}'))">تعديل ✏️</button>
+                    <button class="admin-action-btn danger" style="padding: 4px 12px; font-size: 0.75rem;" onclick="deleteAdminNotification(decodeURIComponent('${encArg(n.id)}'))">حذف 🗑️</button>
                 </div>
             </div>`;
         });
@@ -3267,10 +3267,15 @@ async function sendPrivateAlertAdmin() {
 }
 
 // 2. دالة مراقبة الرسائل (للطالب)
+let personalAlertRef = null;
+let personalAlertPhone = null;
 function listenToPersonalAlerts() {
     if (!currentUser || !currentUser.phone) return;
-    
-    db.ref(`users/${currentUser.phone}/personal_alert`).on('value', snap => {
+    if (personalAlertRef && personalAlertPhone === currentUser.phone) return;
+    if (personalAlertRef) { try { personalAlertRef.off(); } catch (e) {} }
+    personalAlertPhone = currentUser.phone;
+    personalAlertRef = db.ref(`users/${currentUser.phone}/personal_alert`);
+    personalAlertRef.on('value', snap => {
         if (snap.exists()) {
             const alertData = snap.val();
             if (alertData.active) {
@@ -3348,10 +3353,10 @@ function claimPersonalAlert(xpVal, coinsVal) {
 
 // حفظ أخطاء الاختبارات في الهاتف (نحتفظ بآخر 50 خطأ لتوفير المساحة)
 function saveLocalExamMistakes(newMistakes) {
-    let history = JSON.parse(localStorage.getItem('my_exam_mistakes') || '[]');
+    let history = safeParseJson(localStorage.getItem('my_exam_mistakes'), []);
     history = [...newMistakes, ...history];
     if (history.length > 50) history = history.slice(0, 50);
-    localStorage.setItem('my_exam_mistakes', JSON.stringify(history));
+    safeLocalSet('my_exam_mistakes', JSON.stringify(history));
 }
 
 // زرار تنظيف بنك الأخطاء
@@ -3421,8 +3426,8 @@ function showExamRulesConfirmation(examId) {
             
             <div style="text-align: center; margin-bottom: 12px;">
                 <div style="font-size: 2.5rem; margin-bottom: 6px;">${isCompleted ? '📝' : '⏱️'}</div>
-                <h3 style="font-size: 1.15rem; color: var(--text-main); margin: 0 0 4px 0;">${title}</h3>
-                <span style="font-size: 0.8rem; color: var(--text-sub);">${subject}</span>
+                <h3 style="font-size: 1.15rem; color: var(--text-main); margin: 0 0 4px 0;">${escapeHtml(title)}</h3>
+                <span style="font-size: 0.8rem; color: var(--text-sub);">${escapeHtml(subject)}</span>
             </div>
 
             ${statusCardHTML}
@@ -3442,7 +3447,7 @@ function showExamRulesConfirmation(examId) {
                         style="flex: 1; padding: 10px; font-size: 0.85rem; border-radius: 10px;">
                     إلغاء
                 </button>
-                <button onclick="document.getElementById('examRulesModal').remove(); openExamMode('${examId}');" 
+                <button onclick="document.getElementById('examRulesModal').remove(); openExamMode(decodeURIComponent('${encArg(examId)}'));" 
                         style="flex: 2; padding: 10px; background: ${isCompleted ? 'linear-gradient(135deg, #10b981 0%, #059669 100%)' : 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)'}; color: #fff; border: none; border-radius: 10px; font-weight: 900; font-size: 0.85rem; cursor: pointer; box-shadow: 0 4px 15px ${isCompleted ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'};">
                     ${isCompleted ? 'بدء التدريب الآن 🚀' : 'بدء الاختبار الآن 🚀'}
                 </button>
@@ -3522,8 +3527,8 @@ function listenToHomeAlertsTicker() {
         alerts.forEach(a => {
             html += `
             <div style="background: var(--bg-primary); border: 1px solid var(--border-card); border-radius: 12px; padding: 10px 12px; text-align: right;">
-                <div style="font-size: 0.88rem; font-weight: 800; color: var(--accent-gold); margin-bottom: 2px;">${a.title}</div>
-                <div style="font-size: 0.78rem; color: var(--text-sub); line-height: 1.5; white-space: pre-line;">${a.body}</div>
+                <div style="font-size: 0.88rem; font-weight: 800; color: var(--accent-gold); margin-bottom: 2px;">${escapeHtml(a.title)}</div>
+                <div style="font-size: 0.78rem; color: var(--text-sub); line-height: 1.5; white-space: pre-line;">${escapeHtml(a.body)}</div>
             </div>`;
         });
 
@@ -3570,14 +3575,14 @@ function loadEventsForStudents() {
             const isActive = ev.status === 'active';
 
             html += `
-            <div class="acad-glass-card" style="cursor: pointer; border-color: ${isActive ? 'var(--accent-gold)' : 'var(--border-card)'};" onclick="launchEventRunner('${id}')">
+            <div class="acad-glass-card" style="cursor: pointer; border-color: ${isActive ? 'var(--accent-gold)' : 'var(--border-card)'};" onclick="launchEventRunner(decodeURIComponent('${encArg(id)}'))">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                     <span class="pill-badge" style="background: ${isActive ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)'}; color: ${isActive ? 'var(--accent-emerald)' : '#ef4444'};">
                         ${isActive ? '🟢 نشطة الآن' : '⚪ منتهية'}
                     </span>
                     <span style="font-size: 0.78rem; font-weight: 800; color: var(--accent-gold);">${ev.badge || ''}</span>
                 </div>
-                <h3 style="font-size: 1rem; color: var(--text-main); margin-bottom: 4px;">${ev.title}</h3>
+                <h3 style="font-size: 1rem; color: var(--text-main); margin-bottom: 4px;">${escapeHtml(ev.title)}</h3>
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">
                     <span style="font-size: 0.75rem; color: var(--text-sub);">اضغط لبدء التحدي</span>
                     <span style="color: var(--accent-gold); font-weight: bold;">←</span>
@@ -3695,12 +3700,12 @@ function loadAdminEventsList() {
             html += `
             <div class="admin-item-card">
                 <div class="admin-item-info">
-                    <div class="admin-item-name">${ev.title}</div>
+                    <div class="admin-item-name">${escapeHtml(ev.title)}</div>
                     <div class="admin-item-sub">${ev.status === 'active' ? '🟢 نشطة' : '⚪ منتهية'} | ${ev.badge || 'بدون شارة'}</div>
                 </div>
                 <div style="display: flex; gap: 6px;">
-                    <button class="admin-action-btn" style="padding: 4px 8px; font-size: 0.72rem;" onclick="editAdminEvent('${id}')">تعديل ✏️</button>
-                    <button class="admin-action-btn danger" style="padding: 4px 8px; font-size: 0.72rem;" onclick="deleteAdminEvent('${id}')">حذف 🗑️</button>
+                    <button class="admin-action-btn" style="padding: 4px 8px; font-size: 0.72rem;" onclick="editAdminEvent(decodeURIComponent('${encArg(id)}'))">تعديل ✏️</button>
+                    <button class="admin-action-btn danger" style="padding: 4px 8px; font-size: 0.72rem;" onclick="deleteAdminEvent(decodeURIComponent('${encArg(id)}'))">حذف 🗑️</button>
                 </div>
             </div>`;
         });
@@ -3778,7 +3783,7 @@ function listenToDynamicPlacements() {
                     if (seenPopupId) return; // شافها خلاص، متعملش أي حاجة
 
                     // تسجيل إنها اتشافت عشان متظهرش تاني أبداً
-                    localStorage.setItem('seen_popup_' + id, 'true');
+                    safeLocalSet('seen_popup_' + id, 'true');
                 }
 
                 // إظهار المكان وحقن الكود
@@ -3923,7 +3928,7 @@ function startOctoberLevel(levelNum, isUnlocked) {
     currentOctLevel = levelNum;
 
     // استعادة الجلسة المحفوظة
-    const savedSession = JSON.parse(localStorage.getItem(`oct_session_${currentUser.phone}_lvl_${levelNum}`) || 'null');
+    const savedSession = safeParseJson(localStorage.getItem(`oct_session_${currentUser.phone}_lvl_${levelNum}`), null);
     if (savedSession && savedSession.qIndex < currentOctLevelQuestions.length) {
         currentOctQIndex = savedSession.qIndex;
         octCorrectAnswersInLevel = savedSession.correctCount || 0;
@@ -3944,7 +3949,7 @@ function startOctoberLevel(levelNum, isUnlocked) {
 // حفظ تقدم السؤال الحالي محلياً
 function saveOctoberCurrentSession() {
     if (!currentUser) return;
-    localStorage.setItem(`oct_session_${currentUser.phone}_lvl_${currentOctLevel}`, JSON.stringify({
+    safeLocalSet(`oct_session_${currentUser.phone}_lvl_${currentOctLevel}`, JSON.stringify({
         qIndex: currentOctQIndex,
         correctCount: octCorrectAnswersInLevel
     }));
@@ -4541,11 +4546,11 @@ function loadAdminOctoberQuestions(level) {
                 <div class="admin-item-info">
                     <div class="admin-item-name" style="font-size: 0.88rem;">[${q.type}] ${q.question}</div>
                     <div style="font-size: 0.75rem; color: var(--accent-gold); margin-top: 2px;">⏱️ المدة: ${qTime} ثانية</div>
-                    ${q.type === 'hero_image' ? `<div style="margin-top: 4px;"><img src="${q.imageUrl}" style="width: 35px; height: 35px; border-radius: 6px; object-fit: cover;"></div>` : ''}
+                    ${q.type === 'hero_image' ? `<div style="margin-top: 4px;"><img src="${escapeHtml(safeImageUrl(q.imageUrl, ''))}" style="width: 35px; height: 35px; border-radius: 6px; object-fit: cover;"></div>` : ''}
                 </div>
                 <div style="display: flex; gap: 6px; align-items: center;">
                     <button class="admin-action-btn" style="padding: 3px 8px; font-size: 0.72rem;" onclick='editAdminOctoberQuestion(${JSON.stringify(q)}, "${level}")'>تعديل ✏️</button>
-                    <button class="admin-action-btn danger" style="padding: 3px 8px; font-size: 0.72rem;" onclick="deleteAdminOctoberQuestion('${id}', '${level}')">حذف 🗑️</button>
+                    <button class="admin-action-btn danger" style="padding: 3px 8px; font-size: 0.72rem;" onclick="deleteAdminOctoberQuestion(decodeURIComponent('${encArg(id)}'), decodeURIComponent('${encArg(level)}'))">حذف 🗑️</button>
                 </div>
             </div>`;
         });
@@ -4618,19 +4623,34 @@ function deleteAdminOctoberQuestion(qId, level) {
 let realtimeExamStatsActive = false;
 let globalRawExamsData = [];
 let currentExamFilterSubject = 'all';
+let adminStatsSciRef = null;
+let adminStatsUsersRef = null;
+let adminStatsLatestSci = null;
+let adminStatsLatestUsers = null;
 
 function initAdminExamStatsRealtime() {
     if (realtimeExamStatsActive) return;
     realtimeExamStatsActive = true;
-
-    db.ref('scientific_content').on('value', sciSnap => {
-        const sciData = sciSnap.val() || {};
-        
-        db.ref('users').on('value', usersSnap => {
-            const usersData = usersSnap.val() || {};
-            processExamsData(sciData, usersData);
-        });
+    adminStatsSciRef = db.ref('scientific_content');
+    adminStatsUsersRef = db.ref('users');
+    adminStatsSciRef.on('value', sciSnap => {
+        adminStatsLatestSci = sciSnap.val() || {};
+        if (adminStatsLatestUsers) processExamsData(adminStatsLatestSci, adminStatsLatestUsers);
     });
+    adminStatsUsersRef.on('value', usersSnap => {
+        adminStatsLatestUsers = usersSnap.val() || {};
+        if (adminStatsLatestSci) processExamsData(adminStatsLatestSci, adminStatsLatestUsers);
+    });
+}
+
+function teardownAdminExamStats() {
+    try { if (adminStatsSciRef) adminStatsSciRef.off(); } catch (e) {}
+    try { if (adminStatsUsersRef) adminStatsUsersRef.off(); } catch (e) {}
+    adminStatsSciRef = null;
+    adminStatsUsersRef = null;
+    adminStatsLatestSci = null;
+    adminStatsLatestUsers = null;
+    realtimeExamStatsActive = false;
 }
 
 function processExamsData(sciData, usersData) {
@@ -4733,8 +4753,8 @@ function applyExamStatsFilters() {
         <div class="acad-glass-card" style="margin-bottom: 0; padding: 14px 16px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
                 <div>
-                    <h4 style="font-size: 0.95rem; font-weight: 900; margin-bottom: 2px;">${exam.title}</h4>
-                    <span style="font-size: 0.74rem; color: var(--accent-gold); font-weight: 700;">${exam.subjectName} (${exam.part})</span>
+                    <h4 style="font-size: 0.95rem; font-weight: 900; margin-bottom: 2px;">${escapeHtml(exam.title)}</h4>
+                    <span style="font-size: 0.74rem; color: var(--accent-gold); font-weight: 700;">${escapeHtml(exam.subjectName)} (${escapeHtml(exam.part)})</span>
                 </div>
                 <span class="pill-badge badge-subject" style="font-size: 0.7rem;">⏱️ ${exam.time} دقيقة</span>
             </div>
@@ -4854,7 +4874,7 @@ function renderExtraLevelCards(levelKeys, levelsConfig, container) {
         }
 
         html += `
-        <div class="level-node ${stateClass}" style="border-color: ${isUnlocked ? '#ef4444' : 'var(--border-card)'}; background: ${isUnlocked ? 'linear-gradient(145deg, #2b0b10, #120306)' : 'rgba(0,0,0,0.5)'};" onclick="startExtraLevelNode(${lvl}, '${stateClass}', ${userLvl.cooldown || 0})">
+        <div class="level-node ${stateClass}" style="border-color: ${isUnlocked ? '#ef4444' : 'var(--border-card)'}; background: ${isUnlocked ? 'linear-gradient(145deg, #2b0b10, #120306)' : 'rgba(0,0,0,0.5)'};" onclick="startExtraLevelNode(${lvl}, decodeURIComponent('${encArg(stateClass)}'), ${userLvl.cooldown || 0})">
             <div class="level-number" style="color: #fff; font-size: 2.2rem; text-shadow: 0 0 12px #ef4444;">${lvl}</div>
             <div class="level-lock-icon">${isCooldown ? '⏱️' : '🔒'}</div>
             <div class="level-stars" style="font-size: 0.72rem; font-weight: 800; margin-top: 6px;">
@@ -4935,11 +4955,11 @@ function renderExtraLevelQuestion() {
         </div>
         <div class="quiz-card" style="border-color: rgba(239, 68, 68, 0.4); background: linear-gradient(145deg, #180507, #0a0203);">
             <div id="extra-quiz-timer" class="quiz-timer-box" style="border-color: #ef4444; color: #fff; font-size: 1.3rem;">⏱️ 10</div>
-            <h3 style="font-size: 1.05rem; margin-bottom: 20px; line-height: 1.5; color: var(--text-main);">${qData.q}</h3>
+            <h3 style="font-size: 1.05rem; margin-bottom: 20px; line-height: 1.5; color: var(--text-main);">${escapeHtml(qData.q)}</h3>
             <div id="options-list" style="display: flex; flex-direction: column; gap: 8px;">`;
             
     options.forEach(opt => { 
-        html += `<button class="quiz-option-btn" onclick="handleExtraLevelAnswer(this, '${opt}', '${correctText}')">${opt}</button>`; 
+        html += `<button class="quiz-option-btn" onclick="handleExtraLevelAnswer(this, decodeURIComponent('${encArg(opt)}'), decodeURIComponent('${encArg(correctText)}'))">${escapeHtml(opt)}</button>`; 
     });
     
     html += `</div>
@@ -5186,12 +5206,12 @@ function loadPinnedReviewCard() {
         const data = snap.val();
         slot.style.display = 'block';
         slot.innerHTML = `
-        <div class="acad-glass-card" style="border: 2px solid var(--accent-gold); cursor: pointer; padding: 16px; background: linear-gradient(145deg, rgba(30, 41, 59, 0.95), rgba(15, 23, 42, 0.95));" onclick="openScientificLecture('${data.id}')">
+        <div class="acad-glass-card" style="border: 2px solid var(--accent-gold); cursor: pointer; padding: 16px; background: linear-gradient(145deg, rgba(30, 41, 59, 0.95), rgba(15, 23, 42, 0.95));" onclick="openScientificLecture(decodeURIComponent('${encArg(data.id)}'))">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                 <span class="pill-badge badge-subject">🌟 مراجعة مثبتة</span>
                 <span class="pill-badge" style="background: rgba(16, 185, 129, 0.2); color: var(--accent-emerald);">جوائز فورية 🎁</span>
             </div>
-            <h3 style="color: var(--accent-gold); font-size: 1rem; margin-bottom: 4px;">${data.title}</h3>
+            <h3 style="color: var(--accent-gold); font-size: 1rem; margin-bottom: 4px;">${escapeHtml(data.title)}</h3>
             <p style="color: var(--text-sub); font-size: 0.78rem; margin: 0;">اضغط للبدء في المراجعة وحل الأسئلة 🚀</p>
         </div>`;
     });
@@ -5326,8 +5346,8 @@ function openStudentInbox() {
 
     // تصفير إشعار الرسائل المباشرة والتعميمات معاً فور فتح الشات
     const nowTime = Date.now().toString();
-    localStorage.setItem('student_last_read_chat_time', nowTime);
-    localStorage.setItem('student_last_read_broadcast_time', nowTime);
+    safeLocalSet('student_last_read_chat_time', nowTime);
+    safeLocalSet('student_last_read_broadcast_time', nowTime);
     updateFloatingChatBadge(0);
 
     // تحديث مؤشر القراءة لرسائل الإدارة
@@ -5404,8 +5424,8 @@ function renderUnifiedStudentChat() {
         if (msg.replyTo) {
             quoteHtml = `
                 <div class="chat-quoted-box">
-                    <div class="chat-quoted-sender">${msg.replyTo.senderName}</div>
-                    <div class="chat-quoted-text">${msg.replyTo.text}</div>
+                    <div class="chat-quoted-sender">${escapeHtml(msg.replyTo.senderName)}</div>
+                    <div class="chat-quoted-text">${escapeHtml(msg.replyTo.text)}</div>
                 </div>`;
         }
 
@@ -5415,13 +5435,13 @@ function renderUnifiedStudentChat() {
         html += `
             <div class="chat-bubble-wrapper" style="justify-content: ${align};">
                 <span class="chat-swipe-reply-icon">↩️</span>
-                <div class="chat-swipe-msg" id="msg-bubble-${msg.id}" 
+                <div class="chat-swipe-msg" id="msg-bubble-${escapeHtml(msg.id)}" 
                      style="max-width: 82%; background: ${bg}; color: #fff; padding: 10px 14px; border-radius: 14px; font-size: 0.88rem; word-break: break-word; ${border} box-shadow: 0 3px 10px rgba(0,0,0,0.25);">
                     ${quoteHtml}
                     <div style="font-size: 0.72rem; color: ${titleColor}; font-weight: 900; margin-bottom: 4px;">
                         ${senderTag}
                     </div>
-                    <div style="line-height: 1.5; font-weight: 600;">${msg.text}</div>
+                    <div style="line-height: 1.5; font-weight: 600;">${escapeHtml(msg.text)}</div>
                     <div style="font-size: 0.65rem; color: rgba(255,255,255,0.65); text-align: left; margin-top: 4px; direction: ltr;">
                         ${timeStr}
                     </div>
@@ -5467,7 +5487,7 @@ function sendStudentMessage() {
     }
 
     db.ref(`chats/direct/${currentUser.phone}`).push(payload).then(() => {
-        localStorage.setItem('student_last_read_chat_time', Date.now().toString());
+        safeLocalSet('student_last_read_chat_time', Date.now().toString());
 
         db.ref(`chats/threads_meta/${currentUser.phone}`).set({
             name: currentUser.name || 'طالب',
@@ -5486,16 +5506,51 @@ function sendStudentMessage() {
 
 // ================= نظام المراقبة اللحظية في الخلفية (Background Watcher) =================
 let isChatWatcherInitialized = false;
+let chatWatcherPhone = null;
+let chatWatcherRefs = [];
+
+function teardownChatAndAlerts(force) {
+    chatWatcherRefs.forEach(r => { try { r.off(); } catch (e) {} });
+    chatWatcherRefs = [];
+    isChatWatcherInitialized = false;
+    chatWatcherPhone = null;
+    // لا نفصل تنبيه الحساب الحالي عند تبديل الحساب داخل نفس الجلسة
+    if (force || !currentUser || personalAlertPhone !== currentUser.phone) {
+        try { if (personalAlertRef) personalAlertRef.off(); } catch (e) {}
+        personalAlertRef = null;
+        personalAlertPhone = null;
+    }
+    try { if (studentDirectListener) studentDirectListener.off(); } catch (e) {}
+    try { if (studentBroadcastListener) studentBroadcastListener.off(); } catch (e) {}
+    try { if (adminThreadListener) adminThreadListener.off(); } catch (e) {}
+    try { if (adminAllThreadsListener) adminAllThreadsListener.off(); } catch (e) {}
+    studentDirectListener = null;
+    studentBroadcastListener = null;
+    adminThreadListener = null;
+    adminAllThreadsListener = null;
+    currentAdminChatTargetPhone = null;
+    try { localChatMessagesMap.clear(); } catch (e) {}
+    updateFloatingChatBadge(0);
+}
+
+function loadAdminChatThreadsList() {
+    initAdminRealtimeChatHub();
+}
 
 function initRealtimeChatWatchers() {
-    if (!currentUser || !currentUser.phone || isChatWatcherInitialized) return;
+    if (!currentUser || !currentUser.phone) return;
+    if (isChatWatcherInitialized && chatWatcherPhone === currentUser.phone) return;
+    if (isChatWatcherInitialized) teardownChatAndAlerts();
     isChatWatcherInitialized = true;
+    chatWatcherPhone = currentUser.phone;
 
     const floatingBtn = document.getElementById('main-floating-chat-btn');
     if (floatingBtn) floatingBtn.style.display = 'flex';
 
     if (isCurrentLoggedUserAdmin()) {
-        db.ref('chats/threads_meta').on('value', snap => {
+        const threadsRef = db.ref('chats/threads_meta');
+        chatWatcherRefs.push(threadsRef);
+        threadsRef.on('value', snap => {
             if (!snap.exists()) {
                 updateFloatingChatBadge(0);
                 return;
@@ -5532,16 +5587,18 @@ function initRealtimeChatWatchers() {
                 unreadDirectCount = 0;
                 unreadBroadcastCount = 0;
                 const nowStr = Date.now().toString();
-                localStorage.setItem('student_last_read_chat_time', nowStr);
-                localStorage.setItem('student_last_read_broadcast_time', nowStr);
+                safeLocalSet('student_last_read_chat_time', nowStr);
+                safeLocalSet('student_last_read_broadcast_time', nowStr);
             }
 
             const totalUnread = unreadDirectCount + unreadBroadcastCount;
             updateFloatingChatBadge(totalUnread);
         }
 
-        // 1. مراقبة الرسائل المباشرة
-        db.ref(`chats/direct/${currentUser.phone}`).on('value', snap => {
+        // 1. مراقبة الرسائل المباشرة (آخر 50 فقط بدل تاريخ المحادثة كله)
+        const directRef = db.ref(`chats/direct/${currentUser.phone}`).limitToLast(50);
+        chatWatcherRefs.push(directRef);
+        directRef.on('value', snap => {
             if (!snap.exists()) {
                 unreadDirectCount = 0;
                 refreshStudentBadgeTotal();
@@ -5570,7 +5627,9 @@ function initRealtimeChatWatchers() {
         });
 
         // 2. مراقبة التعميمات الجماعية (تقرأ أحدث وقت قراءة من الذاكرة كل مرة)
-        db.ref('chats/broadcast').limitToLast(10).on('value', snap => {
+        const broadcastRef = db.ref('chats/broadcast').limitToLast(10);
+        chatWatcherRefs.push(broadcastRef);
+        broadcastRef.on('value', snap => {
             if (!snap.exists()) {
                 unreadBroadcastCount = 0;
                 refreshStudentBadgeTotal();
@@ -5642,12 +5701,12 @@ function initAdminRealtimeChatHub() {
             const borderStyle = hasUnread ? 'border: 1.5px solid #ef4444;' : 'border: 1px solid var(--border-card);';
 
             html += `
-            <div class="admin-item-card" style="cursor: pointer; padding: 10px 12px; margin-bottom: 2px; ${borderStyle}" onclick="openAdminChatWithStudent('${t.phone}', '${t.name}')">
+            <div class="admin-item-card" style="cursor: pointer; padding: 10px 12px; margin-bottom: 2px; ${borderStyle}" onclick="openAdminChatWithStudent(decodeURIComponent('${encArg(t.phone)}'), decodeURIComponent('${encArg(t.name || '')}'))">
                 <div class="admin-item-info">
                     <div class="admin-item-name" style="font-size: 0.88rem; display: flex; align-items: center; gap: 6px;">
-                        ${unreadDot} 👤 ${t.name} (${t.phone})
+                        ${unreadDot} 👤 ${escapeHtml(t.name)} (${escapeHtml(t.phone)})
                     </div>
-                    <div class="admin-item-sub" style="font-size: 0.75rem; color: var(--text-sub); margin-top: 2px;">${t.lastMessage || ''}</div>
+                    <div class="admin-item-sub" style="font-size: 0.75rem; color: var(--text-sub); margin-top: 2px;">${escapeHtml(t.lastMessage || '')}</div>
                 </div>
                 <button class="admin-action-btn" style="padding: 4px 10px; font-size: 0.72rem;">رد 💬</button>
             </div>`;
@@ -5750,19 +5809,19 @@ function openAdminChatWithStudent(phone, name) {
             if (m.replyTo) {
                 quoteHtml = `
                     <div class="chat-quoted-box">
-                        <div class="chat-quoted-sender">${m.replyTo.senderName}</div>
-                        <div class="chat-quoted-text">${m.replyTo.text}</div>
+                        <div class="chat-quoted-sender">${escapeHtml(m.replyTo.senderName)}</div>
+                        <div class="chat-quoted-text">${escapeHtml(m.replyTo.text)}</div>
                     </div>`;
             }
 
             html += `
                 <div class="chat-bubble-wrapper" style="justify-content: ${align};">
                     <span class="chat-swipe-reply-icon">↩️</span>
-                    <div class="chat-swipe-msg" id="admin-bubble-${msgId}" 
+                    <div class="chat-swipe-msg" id="admin-bubble-${escapeHtml(msgId)}" 
                          style="max-width: 82%; background: ${bg}; color: #fff; padding: 7px 12px; border-radius: 12px; font-size: 0.82rem; word-break: break-word;">
                         ${quoteHtml}
-                        <div style="font-size: 0.68rem; font-weight: bold; opacity: 0.8; margin-bottom: 2px;">${isAdmin ? 'أنت (الإدارة)' : name}</div>
-                        <div style="line-height: 1.4;">${m.text}</div>
+                        <div style="font-size: 0.68rem; font-weight: bold; opacity: 0.8; margin-bottom: 2px;">${isAdmin ? 'أنت (الإدارة)' : escapeHtml(name)}</div>
+                        <div style="line-height: 1.4;">${escapeHtml(m.text)}</div>
                         <div style="font-size: 0.65rem; color: rgba(255,255,255,0.7); text-align: left; margin-top: 3px; direction: ltr;">
                             ${seenStatusHtml}
                             ${m.timestamp ? new Date(m.timestamp).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : ''}

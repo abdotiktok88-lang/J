@@ -317,7 +317,7 @@ function dcChallengeCardHtml(id) {
     else if (st.phase === 'waiting') { badge = '⏳ لم يبدأ بعد'; clock = `يبدأ بعد <span class="dc-hub-clock" data-id="${dcEsc(id)}" data-ph="waiting" data-t="${st.startMs}">${dcFmtClock(st.startMs - dcNow())}</span>`; }
     else { badge = '🏁 انتهى'; clock = 'شاهد النتائج'; }
     const pz = dcHasPrizes(m) ? ` • 🎁 ${dcEsc(dcPrizeText(dcGetPrizes(m)[0]))} للأول` : '';
-    return `<div class="app-card" onclick="dcOpenChallenge('${dcEsc(id)}')" style="border-color: rgba(6, 182, 212, 0.6); background: linear-gradient(135deg, rgba(6, 182, 212, 0.08), transparent);">
+    return `<div class="app-card" onclick="dcOpenChallenge(decodeURIComponent('${encArg(id)}'))" style="border-color: rgba(6, 182, 212, 0.6); background: linear-gradient(135deg, rgba(6, 182, 212, 0.08), transparent);">
     <div class="card-info">
         <div class="card-icon" style="background: rgba(6, 182, 212, 0.15); border-color: var(--accent-emerald); font-size: 1.6rem;">⚡</div>
         <div class="card-text">
@@ -340,17 +340,21 @@ function dcRenderHub() {
             box.innerHTML = ids.map(id => dcChallengeCardHtml(id)).join('');
         }
     }
-    dcRenderAdminList();
+    const admBox = document.getElementById('adm-dc-list');
+    if (admBox && admBox.offsetParent !== null) dcRenderAdminList();
 }
 
+let dcHubTickCount = 0;
 function dcHubTick() {
+    if (document.hidden) return;
+    dcHubTickCount++;
     document.querySelectorAll('.dc-hub-clock').forEach(el => {
         const t = Number(el.getAttribute('data-t'));
         const left = t - dcNow();
         if (left <= 0) { dcRenderHub(); return; }
         el.innerText = dcFmtClock(left);
     });
-    dcAutoRewardScan();
+    if (dcHubTickCount % 10 === 0) dcAutoRewardScan();
 }
 
 // الأدمن فقط: توزيع جوائز أي تحدٍ انتهى ولم توزع جوائزه (واحد في كل مرة)
@@ -597,8 +601,8 @@ function startDCPlay() {
         dcPlayAnswers = {};
         dcPlayTimes = {};
         try {
-            localStorage.setItem(dcStorageKey('dc_answers'), '{}');
-            localStorage.setItem(dcStorageKey('dc_times'), '{}');
+            safeLocalSet(dcStorageKey('dc_answers'), '{}');
+            safeLocalSet(dcStorageKey('dc_times'), '{}');
         } catch (e) {}
         dcRenderPlayQuestion();
         dcEnsureLoop();
@@ -653,8 +657,8 @@ function dcPlayAnswer(qIdx, selectedIdx) {
     if (selectedIdx !== null) dcPlayAnswers[qIdx] = selectedIdx;
     dcPlayTimes[qIdx] = timeTakenMs;
     try {
-        localStorage.setItem(dcStorageKey('dc_answers'), JSON.stringify(dcPlayAnswers));
-        localStorage.setItem(dcStorageKey('dc_times'), JSON.stringify(dcPlayTimes));
+        safeLocalSet(dcStorageKey('dc_answers'), JSON.stringify(dcPlayAnswers));
+        safeLocalSet(dcStorageKey('dc_times'), JSON.stringify(dcPlayTimes));
     } catch (e) {}
 
     document.querySelectorAll('#dc-live-options .quiz-option-btn').forEach((b, i) => {
@@ -688,8 +692,8 @@ function dcFinishPlay() {
     let answers = dcPlayAnswers, times = dcPlayTimes;
     if (!dcPlaying) {
         try {
-            answers = JSON.parse(localStorage.getItem(dcStorageKey('dc_answers')) || '{}');
-            times = JSON.parse(localStorage.getItem(dcStorageKey('dc_times')) || '{}');
+            answers = safeParseJson(localStorage.getItem(dcStorageKey('dc_answers')), {});
+            times = safeParseJson(localStorage.getItem(dcStorageKey('dc_times')), {});
         } catch (e) { answers = {}; times = {}; }
     }
     dcPlaying = false;
@@ -789,7 +793,7 @@ function dcResultsHtml(state, me) {
         const myIndex = ranked.findIndex(p => p.phone === currentUser.phone);
         const myRank = myIndex + 1;
         let savedMap = {};
-        try { savedMap = JSON.parse(localStorage.getItem(dcStorageKey('dc_answers')) || '{}'); } catch (e) {}
+        try { savedMap = safeParseJson(localStorage.getItem(dcStorageKey('dc_answers')) || '{}'); } catch (e) {}
 
         let prizeLine = '';
         if (isEnded && myRank >= 1 && myRank <= 3 && dcHasPrizes(dc)) {
@@ -981,8 +985,8 @@ function loadDailyChallengeArchive() {
                     <span class="pill-badge badge-subject">📚 ${item.topic || 'مراجعة'}</span>
                     <span style="font-size: 0.72rem; color: var(--text-sub);">${dateText} • ${qCount} سؤال</span>
                 </div>
-                <h4 style="font-size: 0.96rem; margin: 0 0 10px; color: var(--text-main);">${item.title}</h4>
-                <button onclick="startDCPracticeMode('${item.id}')" style="width: 100%; background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%); color: #fff; border: none; padding: 10px; border-radius: 10px; font-weight: 800; font-size: 0.82rem; cursor: pointer;">
+                <h4 style="font-size: 0.96rem; margin: 0 0 10px; color: var(--text-main);">${dcEsc(item.title)}</h4>
+                <button onclick="startDCPracticeMode(decodeURIComponent('${encArg(item.id)}'))" style="width: 100%; background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%); color: #fff; border: none; padding: 10px; border-radius: 10px; font-weight: 800; font-size: 0.82rem; cursor: pointer;">
                     🧠 حل الأسئلة للتدريب (بدون تسجيل في الأوائل)
                 </button>
             </div>`;
@@ -1013,7 +1017,7 @@ function startDCPracticeMode(challengeId) {
 
     let html = `
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-        <h4 style="color: var(--accent-gold); margin: 0; font-size: 0.95rem;">🧠 تدريب حر: ${item.title}</h4>
+        <h4 style="color: var(--accent-gold); margin: 0; font-size: 0.95rem;">🧠 تدريب حر: ${dcEsc(item.title)}</h4>
         <button class="admin-action-btn" style="padding: 4px 10px; font-size: 0.75rem;" onclick="loadDailyChallengeArchive()">رجوع للقائمة ↩</button>
     </div>
     <div style="background: rgba(59, 130, 246, 0.12); border: 1px solid #3b82f6; color: #93c5fd; padding: 8px 12px; border-radius: 10px; font-size: 0.76rem; font-weight: 700; margin-bottom: 12px;">
@@ -1199,11 +1203,11 @@ function dcRenderAdminList() {
         const m = dcMeta[id];
         const ph = dcMetaState(m).phase;
         const canReward = dcHasPrizes(m) && m.rewarded !== true && ph === 'ended';
-        const sid = dcEsc(id);
+        const sid = id;
         return `<div class="auth-card" style="padding: 10px; margin-bottom: 8px;">
             <div style="font-size: 0.82rem; font-weight: 800; margin-bottom: 6px;">${dcEsc(m.title)} <span style="font-size:0.7rem; color: var(--text-sub);">(${names[ph] || ''})</span></div>
-            ${canReward ? `<button class="admin-action-btn" style="width:100%; padding:8px; margin-bottom:6px;" onclick="adminDistributeDCRewards('${sid}')">🎁 وزّع الجوائز</button>` : ''}
-            <button class="admin-action-btn danger" style="width:100%; padding:8px;" onclick="adminArchiveDC('${sid}')">🏁 إنهاء ونقل للأرشيف</button>
+            ${canReward ? `<button class="admin-action-btn" style="width:100%; padding:8px; margin-bottom:6px;" onclick="adminDistributeDCRewards(decodeURIComponent('${encArg(sid)}'))">🎁 وزّع الجوائز</button>` : ''}
+            <button class="admin-action-btn danger" style="width:100%; padding:8px;" onclick="adminArchiveDC(decodeURIComponent('${encArg(sid)}'))">🏁 إنهاء ونقل للأرشيف</button>
         </div>`;
     }).join('');
 }
@@ -1259,7 +1263,7 @@ function adminArchiveDC(id) {
 // في النسخة، وكان سبب لوب 30 نوفمبر. هنا بنستبدله بنسخة آمنة، والقديم بيتعطل تحت.
 // مهم للصيانة: رقم نسخة الكود بقى APP_VERSION_CODE هنا. لو رفعت نسخة جديدة:
 // غيّره هنا الأول، انشر، اتأكد إن الموقع بياخد الرقم الجديد، وبعدها غيّر app_version في الداتابيز.
-const APP_VERSION_CODE = "2.9.0";
+const APP_VERSION_CODE = "3.0.0";
 let appVersionPendingReload = null;
 let appVersionReloadBound = false;
 
@@ -1297,10 +1301,12 @@ function appVersionIsBusy() {
     return false;
 }
 
-// التحديث: مرة واحدة بس لكل نسخة، ولما الصفحة تكون في المقدمة ومش في نص حاجة
+// التحديث: بانر اختياري بدل reload صامت يبدو كقفل مفاجئ.
+// يظهر فقط عندما تكون الصفحة في المقدمة والمستخدم ليس في منتصف لعب/امتحان.
 function appVersionScheduleReload(cloudVersion) {
     try {
         if (sessionStorage.getItem('app_reload_done_for') === cloudVersion) return;
+        if (sessionStorage.getItem('app_update_dismissed_for') === cloudVersion) return;
     } catch (e) { return; }
     appVersionPendingReload = cloudVersion;
     if (!appVersionReloadBound) {
@@ -1313,17 +1319,43 @@ function appVersionScheduleReload(cloudVersion) {
 
 function appVersionTryReload() {
     if (!appVersionPendingReload) return;
-    if (document.hidden) return;               // مش في المقدمة: نستنى لما يرجع
-    if (navigator.onLine === false) return;    // اتصال قطع: نسيب التطبيق شغال
-    if (appVersionIsBusy()) return;            // في نص ماتش/تحدي/كويز/امتحان: ممنوع
+    if (document.hidden) return;
+    if (navigator.onLine === false) return;
+    if (appVersionIsBusy()) return;
+    if (document.getElementById('app-update-banner')) return;
     const v = appVersionPendingReload;
+    const banner = document.createElement('div');
+    banner.id = 'app-update-banner';
+    banner.setAttribute('role', 'alert');
+    banner.style.cssText = 'position:fixed;bottom:84px;right:12px;left:12px;z-index:999999;background:#0f172a;color:#fff;border:1.5px solid #f59e0b;border-radius:16px;padding:14px;box-shadow:0 12px 32px rgba(0,0,0,0.45);display:flex;align-items:center;gap:10px;font-family:inherit;';
+    const text = document.createElement('div');
+    text.style.cssText = 'flex:1;font-size:0.85rem;font-weight:800;line-height:1.6;';
+    text.textContent = 'فيه نسخة جديدة من التطبيق (' + v + ') جاهزة 🚀';
+    const updateBtn = document.createElement('button');
+    updateBtn.textContent = 'تحديث الآن';
+    updateBtn.style.cssText = 'background:linear-gradient(135deg,#f59e0b,#b38600);color:#000;border:none;border-radius:10px;padding:9px 14px;font-weight:900;cursor:pointer;white-space:nowrap;';
+    updateBtn.onclick = function () { appVersionApplyUpdate(v); };
+    const laterBtn = document.createElement('button');
+    laterBtn.textContent = 'لاحقًا';
+    laterBtn.style.cssText = 'background:transparent;color:#cbd5e1;border:1px solid rgba(255,255,255,0.35);border-radius:10px;padding:9px 12px;font-weight:800;cursor:pointer;white-space:nowrap;';
+    laterBtn.onclick = function () {
+        try { sessionStorage.setItem('app_update_dismissed_for', v); } catch (e) {}
+        appVersionPendingReload = null;
+        banner.remove();
+    };
+    banner.appendChild(text);
+    banner.appendChild(updateBtn);
+    banner.appendChild(laterBtn);
+    document.body.appendChild(banner);
+}
+
+async function appVersionApplyUpdate(v) {
     appVersionPendingReload = null;
     try { sessionStorage.setItem('app_reload_done_for', v); } catch (e) {}
     try {
         if ('caches' in window) {
-            caches.keys().then(function(names) {
-                names.forEach(function(name) { caches.delete(name); });
-            }).catch(function() {});
+            const names = await caches.keys();
+            await Promise.all(names.map(function (name) { return caches.delete(name); }));
         }
     } catch (e) {}
     window.location.reload();
@@ -1348,13 +1380,6 @@ function initAppVersionGuard() {
 
 try { initAppVersionGuard(); } catch (e) { console.warn('initAppVersionGuard failed', e); }
 
-// تعطيل الفحص القديم لو لسه موجود في part1.js (كان بيعمل reload على أي اختلاف)
-try {
-    window.initGlobalFirebaseListeners = function () {
-        /* 2.9.0: اتستبدل بـ initAppVersionGuard في daily_challenge.js */
-    };
-} catch (e) {}
-
 // ربط تنظيف شاشة التحدي بكل تنقّل (بدل تعديل showViewSection نفسه)
 (function () {
     const orig = window.showViewSection;
@@ -1363,6 +1388,8 @@ try {
         try {
             if (viewId !== 'view-daily-challenge' && typeof dcCloseScreen === 'function') dcCloseScreen();
         } catch (e) {}
-        return orig.apply(this, arguments);
+        const result = orig.apply(this, arguments);
+        try { setTimeout(appVersionTryReload, 400); } catch (e) {}
+        return result;
     };
 })();

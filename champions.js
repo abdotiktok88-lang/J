@@ -58,7 +58,8 @@ function initChampionsRealtimeSync() {
     clSyncCallback = snap => {
         clTournamentData = snap.exists() ? snap.val() : null;
         renderCLStageBox();
-        renderCLBracketTree();
+        const clView = document.getElementById('view-champions-league');
+        if (clView && clView.classList.contains('active')) renderCLBracketTree();
 
         const regCountEl = document.getElementById('admin-cl-reg-count');
         if (regCountEl) {
@@ -75,6 +76,25 @@ function initChampionsRealtimeSync() {
     };
     db.ref('champions_league').on('value', clSyncCallback);
 }
+
+function detachChampionsSync() {
+    if (clSyncCallback) {
+        try { db.ref('champions_league').off('value', clSyncCallback); } catch (e) {}
+        clSyncCallback = null;
+    }
+}
+
+// فصل مستمع البطولة عند مغادرة شاشتها (ما عدا ساحة المباراة/مباراة نشطة)
+(function () {
+    const orig = window.showViewSection;
+    if (typeof orig !== 'function') return;
+    window.showViewSection = function (viewId) {
+        try {
+            if (viewId !== 'view-champions-league' && viewId !== 'view-cl-arena' && !clMatchListener) detachChampionsSync();
+        } catch (e) {}
+        return orig.apply(this, arguments);
+    };
+})();
 
 // تحويل تاريخ/وقت الميعاد إلى نص عربي واضح ومقروء
 function formatCLScheduleText(isoOrText) {
@@ -114,7 +134,7 @@ function renderCLStageBox() {
         box.innerHTML = `
         <div class="cl-vs-card">
             <div style="font-size: 3rem; margin-bottom: 6px;">🏆🔥</div>
-            <h3 style="color: var(--accent-gold); margin: 0 0 8px; font-size: 1.15rem;">${clTournamentData.title || 'دوري أبطال الدفعة'}</h3>
+            <h3 style="color: var(--accent-gold); margin: 0 0 8px; font-size: 1.15rem;">${clEsc(clTournamentData.title || 'دوري أبطال الدفعة')}</h3>
             <p style="color: #cbd5e1; font-size: 0.84rem; line-height: 1.6; margin-bottom: 16px;">
                 باب التسجيل مفتوح الآن! المقاعد محدودة بنظام الأسبقية والقرعة العلنية بنظام خروج المغلوب المباشر.
             </p>
@@ -138,12 +158,12 @@ function renderCLStageBox() {
             box.innerHTML = `
             <div class="cl-vs-card" style="border-color: #10b981;">
                 <div style="font-size: 3.5rem; margin-bottom: 6px;">👑🏆</div>
-                <div style="color: var(--accent-emerald); font-weight: 900; font-size: 0.85rem;">بطل ${clTournamentData.title}</div>
+                <div style="color: var(--accent-emerald); font-weight: 900; font-size: 0.85rem;">بطل ${clEsc(clTournamentData.title)}</div>
                 <div class="avatar-box-wrapper" style="width: 80px; height: 80px; margin: 10px auto;">
                     ${(typeof getAvatarFrameOverlayHtml === 'function') ? getAvatarFrameOverlayHtml(CL_PRIZES.champion.frame) : ''}
                     <img src="${clSafeAvatar(champ.avatar)}" class="profile-avatar" style="width: 80px; height: 80px; border-color: #10b981;">
                 </div>
-                <h2 style="color: var(--accent-gold); margin: 4px 0;">${champ.name}</h2>
+                <h2 style="color: var(--accent-gold); margin: 4px 0;">${clEsc(champ.name)}</h2>
                 ${(typeof getTitleBadgeHtml === 'function') ? getTitleBadgeHtml(CL_PRIZES.champion.title, CL_PRIZES.champion.titleRarity) : ''}
                 <p style="color: #cbd5e1; font-size: 0.8rem;">ألف مبروك التتويج بلقب دوري أبطال الدفعة!</p>
             </div>`;
@@ -187,7 +207,7 @@ function renderCLStageBox() {
         } else {
             const hasQuestions = clHasEnoughQuestions(match);
             actionHTML = `
-                <div style="font-size: 0.78rem; color: var(--accent-gold); font-weight: 800; margin-bottom: 10px;">📅 موعد المباراة: ${scheduleLabel}</div>
+                <div style="font-size: 0.78rem; color: var(--accent-gold); font-weight: 800; margin-bottom: 10px;">📅 موعد المباراة: ${clEsc(scheduleLabel)}</div>
                 ${!hasQuestions ? `
                     <div style="background: rgba(255,255,255,0.06); padding: 10px; border-radius: 10px; font-size: 0.8rem; color: var(--text-sub);">
                         🔒 جاري تجهيز أسئلة المباراة من قِبل الإدارة...
@@ -197,7 +217,7 @@ function renderCLStageBox() {
                         🔒 لم يحن موعد المباراة بعد! سيُفتح الدخول تلقائياً في الموعد المحدد.
                     </div>
                 ` : `
-                    <button onclick="enterCLMatchArena('${roundKey}', '${match.id}')" style="width: 100%; background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #fff; border: none; padding: 13px; border-radius: 12px; font-size: 0.95rem; font-weight: 900; cursor: pointer; box-shadow: 0 4px 15px rgba(16,185,129,0.35);">
+                    <button onclick="enterCLMatchArena(decodeURIComponent('${encArg(roundKey)}'), decodeURIComponent('${encArg(match.id)}'))" style="width: 100%; background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #fff; border: none; padding: 13px; border-radius: 12px; font-size: 0.95rem; font-weight: 900; cursor: pointer; box-shadow: 0 4px 15px rgba(16,185,129,0.35);">
                         ⚔️ ادخل أرض الملعب الآن (Live)
                     </button>
                 `}
@@ -211,14 +231,14 @@ function renderCLStageBox() {
             </span>
             <div class="cl-vs-row">
                 <div class="cl-player-box" style="${match.status === 'finished' && match.winnerPhone !== p1.phone ? 'opacity:0.4; filter:grayscale(100%);' : ''}">
-                    <img src="${p1.avatar}" class="cl-player-avatar">
-                    <div class="cl-player-name">${p1.name}</div>
+                    <img src="${clSafeAvatar(p1.avatar)}" class="cl-player-avatar" loading="lazy" decoding="async">
+                    <div class="cl-player-name">${clEsc(p1.name)}</div>
                     <div style="font-size: 1.1rem; font-weight: 900; color: var(--accent-gold);">${match.p1Score || 0}</div>
                 </div>
                 <div class="cl-vs-badge">VS</div>
                 <div class="cl-player-box" style="${match.status === 'finished' && match.winnerPhone !== p2.phone ? 'opacity:0.4; filter:grayscale(100%);' : ''}">
-                    <img src="${p2.avatar}" class="cl-player-avatar">
-                    <div class="cl-player-name">${p2.name}</div>
+                    <img src="${clSafeAvatar(p2.avatar)}" class="cl-player-avatar" loading="lazy" decoding="async">
+                    <div class="cl-player-name">${clEsc(p2.name)}</div>
                     <div style="font-size: 1.1rem; font-weight: 900; color: var(--accent-gold);">${match.p2Score || 0}</div>
                 </div>
             </div>
@@ -1290,13 +1310,13 @@ function renderAdminMatchesEditor() {
                     </div>
                     <div style="display: flex; gap: 6px; margin-bottom: 6px;">
                         <input type="datetime-local" id="time_${rKey}_${mId}" value="${currentScheduleVal}" class="auth-input" style="flex: 1; font-size: 0.75rem; padding: 6px;">
-                        <button onclick="adminSaveCLMatchTime('${rKey}', '${mId}')" style="background: #3b82f6; color: #fff; border: none; border-radius: 8px; padding: 0 10px; font-size: 0.75rem; font-weight: 800; cursor: pointer;">حفظ الموعد</button>
+                        <button onclick="adminSaveCLMatchTime(decodeURIComponent('${encArg(rKey)}'), decodeURIComponent('${encArg(mId)}'))" style="background: #3b82f6; color: #fff; border: none; border-radius: 8px; padding: 0 10px; font-size: 0.75rem; font-weight: 800; cursor: pointer;">حفظ الموعد</button>
                     </div>
                     <div style="display: flex; justify-content: space-between; align-items: center;">
                         <span style="font-size: 0.74rem; color: ${qCount >= CL_DEFAULT_Q_TOTAL ? '#10b981' : '#f59e0b'}; font-weight: 800;">
                             الأسئلة المضافة: ${qCount} / ${CL_DEFAULT_Q_TOTAL}
                         </span>
-                        <button onclick="adminPromptCLMatchQuestions('${rKey}', '${mId}')" style="background: var(--accent-gold); color: #000; border: none; border-radius: 8px; padding: 5px 10px; font-size: 0.74rem; font-weight: 900; cursor: pointer;">
+                        <button onclick="adminPromptCLMatchQuestions(decodeURIComponent('${encArg(rKey)}'), decodeURIComponent('${encArg(mId)}'))" style="background: var(--accent-gold); color: #000; border: none; border-radius: 8px; padding: 5px 10px; font-size: 0.74rem; font-weight: 900; cursor: pointer;">
                             📝 إدخال الـ ${CL_DEFAULT_Q_TOTAL} سؤال
                         </button>
                     </div>
