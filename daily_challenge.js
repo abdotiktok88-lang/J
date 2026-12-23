@@ -1263,7 +1263,7 @@ function adminArchiveDC(id) {
 // في النسخة، وكان سبب لوب 30 نوفمبر. هنا بنستبدله بنسخة آمنة، والقديم بيتعطل تحت.
 // مهم للصيانة: رقم نسخة الكود بقى APP_VERSION_CODE هنا. لو رفعت نسخة جديدة:
 // غيّره هنا الأول، انشر، اتأكد إن الموقع بياخد الرقم الجديد، وبعدها غيّر app_version في الداتابيز.
-const APP_VERSION_CODE = "3.0.3";
+const APP_VERSION_CODE = "3.1.0";
 let appVersionPendingReload = null;
 let appVersionReloadBound = false;
 

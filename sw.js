@@ -2,18 +2,18 @@
 // HTML: network-first (تحديثات فورية + نسخة احتياطية أوفلاين)
 // الأصول الثابتة: stale-while-revalidate (فتح سريع + تحديث في الخلفية)
 // عند تغيير الكود ارفع رقم CACHE_VERSION حتى يُنظَّف الكاش القديم عند التفعيل.
-const CACHE_VERSION = 'fs28-cache-v4';
+const CACHE_VERSION = "fs28-cache-v5";
 const CORE_ASSETS = [
   './',
   './index.html',
-  './style.css?v=3.0.3',
-  './part1.js?v=3.0.3',
-  './part2.js?v=3.0.3',
-  './champions.js?v=3.0.3',
-  './exam_schedule.js?v=3.0.3',
-  './unified_pdf_btn.js?v=3.0.3',
-  './stars.js?v=3.0.3',
-  './daily_challenge.js?v=3.0.3',
+  './style.css?v=3.1.0',
+  './part1.js?v=3.1.0',
+  './part2.js?v=3.1.0',
+  './champions.js?v=3.1.0',
+  './exam_schedule.js?v=3.1.0',
+  './unified_pdf_btn.js?v=3.1.0',
+  './stars.js?v=3.1.0',
+  './daily_challenge.js?v=3.1.0',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',

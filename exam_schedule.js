@@ -1,14 +1,15 @@
-// جدول امتحانات العملي والشفوي (ديسمبر 2026) - مكتوب يدويًا في الكود
+// جدول الامتحانات النهائية (الفاينل) - الترم الأول 2026/2027 - مكتوب يدويًا في الكود
+// (بدل جدول العملي القديم اللي اتشال بعد ما خلص)
 (function () {
     const EXAMS = [
-        { date: '2026-12-06', day: 'الأحد', icon: '🧀', name: 'تكنولوجيا الجبن والألبان المتخمرة', practical: 'الساعة 12', oral: 'الشفوي الساعة 8 مع د/ نهى', end: '2026-12-06T15:00:00+02:00' },
-        { date: '2026-12-07', day: 'الاثنين', icon: '🥛', name: 'كيمياء الألبان', practical: 'الساعة 10', oral: 'الشفوي بعد امتحان العملي مع د/ عطية الله', end: '2026-12-07T13:00:00+02:00' },
-        { date: '2026-12-09', day: 'الأربعاء', icon: '🍬', name: 'تكنولوجيا السكر والحلوى', practical: 'الساعة 10:30', oral: 'الشفوي هيكون أسئلته في نفس ورقة امتحان العملي', end: '2026-12-09T13:30:00+02:00' },
-        { date: '2026-12-12', day: 'السبت', icon: '🥩', name: 'تكنولوجيا اللحوم', practical: 'الساعة 10', oral: 'الشفوي هيكون أسئلته في نفس ورقة امتحان العملي', end: '2026-12-12T13:00:00+02:00' },
-        { date: '2026-12-14', day: 'الاثنين', icon: '🏢', name: 'الإدارة الفنية لمصانع الألبان', practical: 'الساعة 12', oral: 'الشفوي الساعة 9 مع د/ عبدالعال', end: '2026-12-14T15:00:00+02:00' },
-        { date: '2026-12-15', day: 'الثلاثاء', icon: '🌾', name: 'تكنولوجيا الحبوب ومنتجاتها', practical: 'الساعة 10', oral: 'الشفوي هيكون في نفس ورقة امتحان العملي', end: '2026-12-15T13:00:00+02:00' }
+        { date: '2026-12-27', day: 'الأحد', icon: '🍬', name: 'تكنولوجيا السكر والحلوى', from: '12:45', to: '1:45', end: '2026-12-27T13:45:00+02:00' },
+        { date: '2027-01-02', day: 'السبت', icon: '🥛', name: 'كيمياء الألبان', from: '12:45', to: '1:45', end: '2027-01-02T13:45:00+02:00' },
+        { date: '2027-01-05', day: 'الثلاثاء', icon: '🥩', name: 'تكنولوجيا اللحوم والأسماك', from: '10:15', to: '11:15', end: '2027-01-05T11:15:00+02:00' },
+        { date: '2027-01-09', day: 'السبت', icon: '🏢', name: 'الإدارة الفنية لمصانع الألبان', from: '2:00', to: '3:00', end: '2027-01-09T15:00:00+02:00' },
+        { date: '2027-01-12', day: 'الثلاثاء', icon: '🌾', name: 'تكنولوجيا الحبوب', from: '2:00', to: '3:00', end: '2027-01-12T15:00:00+02:00' },
+        { date: '2027-01-16', day: 'السبت', icon: '🧀', name: 'تكنولوجيا الجبن والألبان المتخمرة', from: '12:45', to: '1:45', end: '2027-01-16T13:45:00+02:00' }
     ];
-    const NOTE = 'جميع الشفوي من محتوى العملي';
+    const NOTE = 'مواعيد الامتحانات النهائية الرسمية';
 
     function cairoToday() {
         const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -42,9 +43,9 @@
             h += '<div class="acad-glass-card" style="margin-bottom:10px;padding:14px 16px;' + hl + (s.past ? 'opacity:0.5;' : '') + '">' +
                 '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">' +
                 '<div style="font-weight:800;">' + e.icon + ' ' + e.day + ' ' + dm(e) + '</div>' +
-                '<div style="font-size:0.75rem;font-weight:800;padding:3px 10px;border-radius:20px;background:rgba(245,158,11,0.15);color:#f59e0b;">' + status(e).t + '</div></div>' +
+                '<div style="font-size:0.75rem;font-weight:800;padding:3px 10px;border-radius:20px;background:rgba(245,158,11,0.15);color:#f59e0b;">' + s.t + '</div></div>' +
                 '<div style="font-size:1rem;font-weight:800;margin-bottom:6px;">' + e.name + '</div>' +
-                '<div style="font-size:0.85rem;line-height:1.7;">📝 العملي: ' + e.practical + '<br>🗣️ ' + e.oral + '</div></div>';
+                '<div style="font-size:0.85rem;line-height:1.7;">⏰ من ' + e.from + ' إلى ' + e.to + '</div></div>';
         });
         box.innerHTML = h;
     }
@@ -68,10 +69,10 @@
                 '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
                 '<div style="font-weight:800;font-size:0.88rem;">' + e.icon + ' ' + e.name + '</div>' +
                 '<div style="font-size:0.7rem;font-weight:800;color:#f59e0b;white-space:nowrap;">' + s.t + '</div></div>' +
-                '<div style="font-size:0.75rem;opacity:0.85;margin-top:2px;">' + e.day + ' ' + dm(e) + ' • العملي ' + e.practical.replace('الساعة ', '') + '</div></div>';
+                '<div style="font-size:0.75rem;opacity:0.85;margin-top:2px;">' + e.day + ' ' + dm(e) + ' • ' + e.from + '</div></div>';
         });
         w.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">' +
-            '<div style="font-weight:800;font-size:0.8rem;color:#f59e0b;">📝 امتحانات العملي</div>' +
+            '<div style="font-weight:800;font-size:0.8rem;color:#f59e0b;">📝 الامتحانات النهائية</div>' +
             '<div style="font-size:0.7rem;opacity:0.7;" onclick="openExamScheduleTab()">الكل ›</div></div>' +
             '<div id="home-exams-scroll" style="height:58px;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch;">' + items + '</div>' +
             '<div style="text-align:center;font-size:0.65rem;opacity:0.5;">↕ اسحب لفوق وتحت</div>';
